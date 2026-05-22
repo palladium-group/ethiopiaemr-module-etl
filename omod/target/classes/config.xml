@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE module PUBLIC "-//OpenMRS//DTD OpenMRS Config 1.0//EN"
+        "http://resources.openmrs.org/doctype/config-1.6.dtd">
+
+<module configVersion="1.6">
+    <id>ethiopiaemretl</id>
+    <name>EthiopiaEMR ETL</name>
+    <version>1.0.0-SNAPSHOT</version>
+    <package>org.openmrs.module.ethiopiaemretl</package>
+    <author>Palladium</author>
+    <description>
+        Installs the ethiopiaemr_etl database schema and stored procedures via Liquibase.
+        Registers a scheduler task that refreshes ETL tables every 2 hours so that
+        MOH 731 and other ETL-backed reports always show current data.
+    </description>
+
+    <activator>org.openmrs.module.ethiopiaemretl.EthiopiaEmrEtlActivator</activator>
+
+    <require_version>2.0.0</require_version>
+
+    <aware_of_modules>
+        <aware_of_module>org.openmrs.module.uicommons</aware_of_module>
+    </aware_of_modules>
+</module>
