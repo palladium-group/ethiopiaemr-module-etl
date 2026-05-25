@@ -68,6 +68,44 @@ public class EtlSyncController {
         return result;
     }
 
+    @RequestMapping(value = "/recreate", method = RequestMethod.POST,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public Map<String, Object> recreateTables() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        long start = System.currentTimeMillis();
+
+        if (!Context.isAuthenticated()) {
+            result.put("status", "error");
+            result.put("message", "Authentication required");
+            return result;
+        }
+
+        try {
+            DbSessionFactory sf = Context.getRegisteredComponents(DbSessionFactory.class).get(0);
+            sf.getCurrentSession().doWork(new Work() {
+                @Override
+                public void execute(Connection conn) throws SQLException {
+                    try (Statement stmt = conn.createStatement()) {
+                        stmt.execute("SET SESSION sql_mode = ''");
+                    }
+                    try (CallableStatement cs = conn.prepareCall("{call sp_recreate_all_etl()}")) {
+                        cs.execute();
+                    }
+                }
+            });
+            result.put("status", "success");
+            result.put("message", "ETL tables recreated and repopulated successfully");
+            result.put("durationMs", System.currentTimeMillis() - start);
+        } catch (Exception e) {
+            log.error("ETL recreate tables failed", e);
+            result.put("status", "error");
+            result.put("message", e.getMessage());
+        }
+
+        return result;
+    }
+
     @RequestMapping(value = "/sync/status", method = RequestMethod.GET,
             produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody

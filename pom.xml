@@ -24,6 +24,7 @@
     <properties>
         <openMRSVersion>2.8.6</openMRSVersion>
         <springVersion>5.3.20</springVersion>
+        <appframeworkVersion>2.13.0</appframeworkVersion>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.source>1.8</maven.compiler.source>
         <maven.compiler.target>1.8</maven.compiler.target>
@@ -49,6 +50,12 @@
                 <groupId>org.springframework</groupId>
                 <artifactId>spring-webmvc</artifactId>
                 <version>${springVersion}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.openmrs.module</groupId>
+                <artifactId>appframework-api</artifactId>
+                <version>${appframeworkVersion}</version>
                 <scope>provided</scope>
             </dependency>
         </dependencies>

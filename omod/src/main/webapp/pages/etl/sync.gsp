@@ -1,19 +1,21 @@
 <%
-    ui.decorateWith("appui", "standardLayout", [appContextModel: appContextModel])
-    ui.includeCss("ethiopiaemretl", "etl-sync.css")
-    ui.includeJavascript("ethiopiaemretl", "etl-sync.js")
+    ui.decorateWith("ethiopiaemretl", "standardPage", [pageTitle: "ETL Administration"])
 %>
 
 <div id="etl-sync-page">
-    <h2>EthiopiaEMR ETL — Data Sync</h2>
+    <h2>EthiopiaEMR ETL — Administration</h2>
     <p class="description">
-        Syncs clinical data from OpenMRS into the ETL tables used by reports.
-        Only records created or modified since the last sync are processed.
+        Refresh Tables syncs clinical data from OpenMRS into the ETL tables used by reports;
+        only records created or modified since the last sync are processed.
+        Recreate Tables drops and rebuilds all ETL tables, then fully repopulates them from scratch.
     </p>
 
     <div id="sync-controls">
         <button id="btn-sync-now" class="btn btn-primary" onclick="EtlSync.triggerSync()">
-            Sync Now
+            Refresh Tables
+        </button>
+        <button id="btn-recreate" class="btn btn-danger" onclick="EtlSync.recreateTables()">
+            Recreate Tables
         </button>
         <button id="btn-refresh-status" class="btn btn-default" onclick="EtlSync.loadStatus()">
             Refresh Status
@@ -126,6 +128,49 @@ var EtlSync = {
             },
             complete: function() {
                 btn.prop('disabled', false);
+                jQuery('#sync-spinner').hide();
+            }
+        });
+    },
+
+    recreateTables: function() {
+        if (!confirm('This will DROP and rebuild all ETL tables, then fully repopulate them from scratch. ' +
+                     'This can take several minutes and reports will be incomplete until it finishes.\n\n' +
+                     'Are you sure you want to recreate all ETL tables?')) {
+            return;
+        }
+
+        var btn = jQuery('#btn-recreate');
+        btn.prop('disabled', true);
+        jQuery('#btn-sync-now').prop('disabled', true);
+        jQuery('#sync-spinner').show();
+        jQuery('#sync-message').hide();
+
+        jQuery.ajax({
+            url: '/' + OPENMRS_CONTEXT_PATH + '/ws/rest/v1/ethiopiaemretl/recreate',
+            type: 'POST',
+            dataType: 'json',
+            success: function(data) {
+                var msg = jQuery('#sync-message');
+                if (data.status === 'success') {
+                    msg.removeClass('alert-danger').addClass('alert-success');
+                    msg.text('Tables recreated and repopulated successfully in ' + data.durationMs + 'ms.');
+                } else {
+                    msg.removeClass('alert-success').addClass('alert-danger');
+                    msg.text('Recreate failed: ' + data.message);
+                }
+                msg.show();
+                EtlSync.loadStatus();
+            },
+            error: function(xhr) {
+                jQuery('#sync-message')
+                    .removeClass('alert-success').addClass('alert-danger')
+                    .text('Recreate request failed: ' + xhr.statusText)
+                    .show();
+            },
+            complete: function() {
+                btn.prop('disabled', false);
+                jQuery('#btn-sync-now').prop('disabled', false);
                 jQuery('#sync-spinner').hide();
             }
         });

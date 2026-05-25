@@ -1,0 +1,26 @@
+[
+  {
+    "id": "ethiopiaemretl.etlAdmin",
+    "description": "Refresh or recreate the EthiopiaEMR ETL tables that back reports",
+    "extensions": [
+      {
+        "id": "ethiopiaemretl.etlAdmin.homepageLink",
+        "extensionPointId": "org.openmrs.referenceapplication.homepageLink",
+        "type": "link",
+        "label": "ETL Administration",
+        "url": "ethiopiaemretl/etl/sync.page",
+        "icon": "icon-cogs",
+        "requiredPrivilege": "Manage Scheduler"
+      },
+      {
+        "id": "ethiopiaemretl.etlAdmin.adminLink",
+        "extensionPointId": "org.openmrs.admin.list",
+        "type": "link",
+        "label": "ETL Administration",
+        "url": "ethiopiaemretl/etl/sync.page",
+        "icon": "icon-cogs",
+        "requiredPrivilege": "Manage Scheduler"
+      }
+    ]
+  }
+]
