@@ -142,12 +142,6 @@ All stored procedures must use **unqualified table names** when reading from the
 
 ---
 
-## License
-
-[Mozilla Public License 2.0 with Healthcare Disclaimer](https://openmrs.org/license)
-
----
-
 ## Maintainer
 
 [Palladium](https://www.thepalladiumgroup.com) — issues and pull requests welcome via the [GitHub repository](https://github.com/Palladium-hub/ethiopiaemr-module-etl).
