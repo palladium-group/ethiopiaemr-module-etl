@@ -52,12 +52,12 @@ BEGIN
     MAX(IF(o.concept_id = 164384, o.value_datetime, NULL)) AS date_of_discontinuation,
     MAX(IF(o.concept_id = 161555, o.value_coded, NULL)) AS discontinuation_reason,
     e.voided
-  FROM openmrs.encounter e
+  FROM encounter e
   INNER JOIN (
-    SELECT encounter_type_id FROM openmrs.encounter_type WHERE uuid = 'de78a6be-bfc5-4634-adc3-5f1a280455cc'
+    SELECT encounter_type_id FROM encounter_type WHERE uuid = 'de78a6be-bfc5-4634-adc3-5f1a280455cc'
   ) et ON et.encounter_type_id = e.encounter_type
-  INNER JOIN openmrs.person p ON p.person_id = e.patient_id AND p.voided = 0
-  LEFT JOIN openmrs.obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
+  INNER JOIN person p ON p.person_id = e.patient_id AND p.voided = 0
+  LEFT JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
     AND o.concept_id IN (160555, 160540, 160534, 160535, 161551, 159599, 160554, 160632, 160533,
                          160638, 160640, 160642, 160641, 164932, 160563, 5629, 1174, 1088, 161555,
                          164855, 164384, 1148, 1691, 165269, 1181, 5356, 5497, 159376, 1305, 162086, 163281)

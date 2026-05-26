@@ -60,14 +60,14 @@ BEGIN
     MAX(IF(o.concept_id = 1855, o.value_coded, NULL)) AS stability,
     MAX(IF(o.concept_id IN (164946, 165287), o.value_coded, NULL)) AS differentiated_care,
     e.voided
-  FROM openmrs.encounter e
-  INNER JOIN openmrs.person p ON p.person_id = e.patient_id AND p.voided = 0
-  INNER JOIN openmrs.encounter_type et ON et.encounter_type_id = e.encounter_type
+  FROM encounter e
+  INNER JOIN person p ON p.person_id = e.patient_id AND p.voided = 0
+  INNER JOIN encounter_type et ON et.encounter_type_id = e.encounter_type
     AND et.uuid IN (
       '465a92f2-baf8-42e9-9612-53064be868e8',
       'a0034eee-1940-4e35-847f-97537a35d05e'
     )
-  LEFT JOIN openmrs.obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
+  LEFT JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
     AND o.concept_id IN (1282, 1246, 161643, 5089, 5085, 5086, 5090, 5088, 5087, 5242, 5092,
                          1343, 163515, 5356, 5272, 5632, 160653, 374, 161652, 162229, 162230,
                          1658, 159423, 161557, 159777, 160581, 5096, 1154, 164930, 164948,

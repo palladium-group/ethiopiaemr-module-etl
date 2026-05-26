@@ -61,11 +61,11 @@ BEGIN
     NULL AS reason_discontinued_other,
     e.date_created,
     IF(MAX(o.date_created) > MIN(e.date_created), MAX(o.date_created), NULL) AS date_last_modified
-  FROM openmrs.encounter e
-  INNER JOIN openmrs.person p ON p.person_id = e.patient_id AND p.voided = 0
-  INNER JOIN openmrs.encounter_type et ON et.encounter_type_id = e.encounter_type
+  FROM encounter e
+  INNER JOIN person p ON p.person_id = e.patient_id AND p.voided = 0
+  INNER JOIN encounter_type et ON et.encounter_type_id = e.encounter_type
     AND et.uuid = '7dffc392-13e7-11e9-ab14-d663bd873d93'
-  INNER JOIN openmrs.obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
+  INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
     AND o.concept_id IN (1255, 1268, 1193, 164855, 1191, 1252, 1260)
   WHERE e.voided = 0
     AND (last_sync IS NULL OR e.date_created >= last_sync OR e.date_changed >= last_sync)

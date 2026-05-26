@@ -23,9 +23,9 @@ BEGIN
       p.gender, p.birthdate, p.dead, p.cause_of_death, p.date_created,
       GREATEST(IFNULL(p.date_changed, '0000-00-00 00:00:00'), IFNULL(pn.date_changed, '0000-00-00 00:00:00')) AS date_last_modified,
       p.voided, p.death_date
-    FROM openmrs.person p
-    LEFT JOIN openmrs.patient pa ON pa.patient_id = p.person_id
-    LEFT JOIN openmrs.person_name pn ON pn.person_id = p.person_id AND pn.voided = 0
+    FROM person p
+    LEFT JOIN patient pa ON pa.patient_id = p.person_id
+    LEFT JOIN person_name pn ON pn.person_id = p.person_id AND pn.voided = 0
     WHERE p.voided = 0
       AND (last_sync IS NULL OR p.date_created >= last_sync OR p.date_changed >= last_sync
            OR pn.date_created >= last_sync OR pn.date_changed >= last_sync)
@@ -54,8 +54,8 @@ BEGIN
       MAX(IF(pat.uuid = '8d8718c2-c2cc-11de-8d13-0010c6dffd0f', pa.value, NULL)) AS birthplace,
       MAX(IF(pat.uuid = '8d871afc-c2cc-11de-8d13-0010c6dffd0f', pa.value, NULL)) AS citizenship,
       MAX(IF(pat.uuid = 'b8d0b331-1d2d-4a9a-b741-1816f498bdb6', pa.value, NULL)) AS email_address
-    FROM openmrs.person_attribute pa
-    INNER JOIN openmrs.person_attribute_type pat ON pat.person_attribute_type_id = pa.person_attribute_type_id
+    FROM person_attribute pa
+    INNER JOIN person_attribute_type pat ON pat.person_attribute_type_id = pa.person_attribute_type_id
       AND pat.uuid IN (
         'b2c38640-2603-4629-aebd-3b54f33f1e3a',
         '830bef6d-b01f-449d-9f8d-ac0fede8dbd3',
@@ -85,8 +85,8 @@ BEGIN
       pi.patient_id,
       MAX(IF(pit.uuid = '05ee9cf4-7242-4a17-b4d4-00f707265c8a', pi.identifier, NULL)) AS upn,
       MAX(IF(pit.uuid = '49af6cdc-7968-4abb-bf46-de10d7f4859f', pi.identifier, NULL)) AS national_id
-    FROM openmrs.patient_identifier pi
-    JOIN openmrs.patient_identifier_type pit ON pi.identifier_type = pit.patient_identifier_type_id
+    FROM patient_identifier pi
+    JOIN patient_identifier_type pit ON pi.identifier_type = pit.patient_identifier_type_id
     WHERE pi.voided = 0
       AND (last_sync IS NULL OR pi.date_created >= last_sync OR pi.date_changed >= last_sync)
     GROUP BY pi.patient_id
@@ -100,8 +100,8 @@ BEGIN
       MAX(IF(o.concept_id = 1054, cn.name, NULL)) AS marital_status,
       MAX(IF(o.concept_id = 1712, cn.name, NULL)) AS education_level,
       MAX(IF(o.concept_id = 1542, cn.name, NULL)) AS occupation
-    FROM openmrs.obs o
-    JOIN openmrs.concept_name cn ON cn.concept_id = o.value_coded
+    FROM obs o
+    JOIN concept_name cn ON cn.concept_id = o.value_coded
       AND cn.concept_name_type = 'FULLY_SPECIFIED' AND cn.locale = 'en'
     WHERE o.concept_id IN (1054, 1712, 1542) AND o.voided = 0
       AND (last_sync IS NULL OR o.date_created >= last_sync)

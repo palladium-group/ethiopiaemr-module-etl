@@ -36,11 +36,11 @@ BEGIN
     MAX(IF(o.concept_id = 160218, LEFT(TRIM(o.value_text), 200), NULL)) AS non_natural_cause,
     e.date_created,
     IF(MAX(o.date_created) > MIN(e.date_created), MAX(o.date_created), NULL) AS date_last_modified
-  FROM openmrs.encounter e
-  INNER JOIN openmrs.person p ON p.person_id = e.patient_id AND p.voided = 0
-  INNER JOIN openmrs.obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
+  FROM encounter e
+  INNER JOIN person p ON p.person_id = e.patient_id AND p.voided = 0
+  INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
     AND o.concept_id IN (161555, 159786, 159787, 164384, 1543, 159495, 160649, 1285, 164133, 1599, 1748, 162580, 160218)
-  INNER JOIN openmrs.encounter_type et ON et.encounter_type_id = e.encounter_type
+  INNER JOIN encounter_type et ON et.encounter_type_id = e.encounter_type
     AND et.uuid IN (
       '2bdada65-4c72-4a48-8730-859890e25cee',
       'd3e3d723-7458-4b4e-8998-408e8a551a84',

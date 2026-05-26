@@ -2,6 +2,7 @@ package org.openmrs.module.ethiopiaemretl.web.controller;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.hibernate.Transaction;
 import org.hibernate.jdbc.Work;
 import org.openmrs.api.context.Context;
 import org.openmrs.api.db.hibernate.DbSessionFactory;
@@ -30,6 +31,33 @@ public class EtlSyncController {
 
     private final Log log = LogFactory.getLog(getClass());
 
+    /**
+     * Runs the given stored procedure inside an explicit Hibernate transaction and commits it.
+     * The original code used doWork() without committing, so the procedure's DML
+     * (writes to etl_sync_log and the ETL tables) was rolled back when the session closed.
+     */
+    private void callProcedure(final String procCall) {
+        DbSessionFactory sf = Context.getRegisteredComponents(DbSessionFactory.class).get(0);
+        Transaction tx = sf.getHibernateSessionFactory().getCurrentSession().beginTransaction();
+        try {
+            sf.getCurrentSession().doWork(new Work() {
+                @Override
+                public void execute(Connection conn) throws SQLException {
+                    try (Statement stmt = conn.createStatement()) {
+                        stmt.execute("SET SESSION sql_mode = ''");
+                    }
+                    try (CallableStatement cs = conn.prepareCall(procCall)) {
+                        cs.execute();
+                    }
+                }
+            });
+            tx.commit();
+        } catch (RuntimeException e) {
+            try { tx.rollback(); } catch (Exception ignored) {}
+            throw e;
+        }
+    }
+
     @RequestMapping(value = "/sync", method = RequestMethod.POST,
             produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
@@ -44,18 +72,7 @@ public class EtlSyncController {
         }
 
         try {
-            DbSessionFactory sf = Context.getRegisteredComponents(DbSessionFactory.class).get(0);
-            sf.getCurrentSession().doWork(new Work() {
-                @Override
-                public void execute(Connection conn) throws SQLException {
-                    try (Statement stmt = conn.createStatement()) {
-                        stmt.execute("SET SESSION sql_mode = ''");
-                    }
-                    try (CallableStatement cs = conn.prepareCall("{call sp_populate_all_etl()}")) {
-                        cs.execute();
-                    }
-                }
-            });
+            callProcedure("{call sp_populate_all_etl()}");
             result.put("status", "success");
             result.put("message", "ETL sync completed successfully");
             result.put("durationMs", System.currentTimeMillis() - start);
@@ -82,18 +99,7 @@ public class EtlSyncController {
         }
 
         try {
-            DbSessionFactory sf = Context.getRegisteredComponents(DbSessionFactory.class).get(0);
-            sf.getCurrentSession().doWork(new Work() {
-                @Override
-                public void execute(Connection conn) throws SQLException {
-                    try (Statement stmt = conn.createStatement()) {
-                        stmt.execute("SET SESSION sql_mode = ''");
-                    }
-                    try (CallableStatement cs = conn.prepareCall("{call sp_recreate_all_etl()}")) {
-                        cs.execute();
-                    }
-                }
-            });
+            callProcedure("{call sp_recreate_all_etl()}");
             result.put("status", "success");
             result.put("message", "ETL tables recreated and repopulated successfully");
             result.put("durationMs", System.currentTimeMillis() - start);
