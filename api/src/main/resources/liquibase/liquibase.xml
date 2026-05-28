@@ -148,6 +148,15 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20250528-0002-fn-gc-to-ec" author="palladium" runOnChange="true">
+        <comment>Install fn_gc_to_ec_date — converts a Gregorian DATE to Ethiopian Calendar string DD/MM/YYYY</comment>
+        <sql>DROP FUNCTION IF EXISTS fn_gc_to_ec_date</sql>
+        <sqlFile path="sql/functions/fn_gc_to_ec_date.sql"
+                 relativeToChangelogFile="false"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250526-0002-immunization" author="palladium" runOnChange="true">
         <comment>Install sp_populate_etl_immunization_register (incremental)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_immunization_register</sql>
