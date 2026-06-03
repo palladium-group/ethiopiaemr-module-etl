@@ -46,11 +46,6 @@ jobs:
         with:
           servers: |
             [{
-              "id": "mks-repo",
-              "username": "${{ secrets.MAVEN_USERNAME }}",
-              "password": "${{ secrets.MAVEN_TOKEN }}"
-            },
-            {
               "id": "mks-repo-snapshots",
               "username": "${{ secrets.MAVEN_USERNAME }}",
               "password": "${{ secrets.MAVEN_TOKEN }}"
