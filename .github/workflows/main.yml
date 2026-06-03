@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: build-publish-${{ github.ref }}
-  cancel-in-progress: false
+  # Cancel superseded PR builds, but never cancel a main-branch deploy mid-flight.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

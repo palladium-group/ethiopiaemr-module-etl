@@ -10,6 +10,17 @@ BEGIN
   --   concept 984  (IMMUNIZATIONS)      = coded vaccine type
   --   concept 1410 (VACCINATION DATE)   = date of vaccination
   --   concept 1418 (SEQUENCE NUMBER)    = dose number within series
+  -- Register-column vaccines (concept IDs used in the pivot below):
+  --   886    BCG
+  --   783    OPV / Rota (sequence distinguishes 0..3 vs 5..6)
+  --   781    DPT-HepB-Hib
+  --   1423   PCV
+  --   1422   IPV
+  --   36, 159701  Measles
+  -- Two places below must stay in sync if a vaccine is added: the inner
+  -- HAVING vaccine_coded IN (...) filter and the per-column MAX(IF(...))
+  -- pivot expressions.
+  --
   -- The register row is per-patient, so on an incremental run we must
   -- recompute the full pivot for any patient whose immunization data has
   -- changed (editing a single dose otherwise produces a partial row).
@@ -25,6 +36,7 @@ BEGIN
     AND (last_sync IS NULL
          OR e.date_created  >= last_sync
          OR e.date_changed  >= last_sync
+         OR e.date_voided   >= last_sync
          OR o.date_created  >= last_sync
          OR o.date_voided   >= last_sync);
 
