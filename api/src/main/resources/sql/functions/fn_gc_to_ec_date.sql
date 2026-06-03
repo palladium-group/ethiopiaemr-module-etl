@@ -32,14 +32,11 @@ BEGIN
 
     SET ec_y = (4 * r + 3) DIV 1461;
     SET r    = r - 365 * ec_y - ec_y DIV 4;
+    -- After subtracting full years, r is the day-of-year in [0, 365], so ec_m
+    -- stays in [1, 13]. r = 365 (leap-year Pagume 6) lands as ec_m = 13,
+    -- ec_d = 6 directly — no overflow branch needed.
     SET ec_m = r DIV 30 + 1;
     SET ec_d = r MOD 30 + 1;
-
-    -- Handle 13th month overflow (Pagume has 5 or 6 days)
-    IF ec_m > 13 THEN
-        SET ec_m = 13;
-        SET ec_d = r - 360 + 1;
-    END IF;
 
     RETURN CONCAT(
         LPAD(ec_d, 2, '0'), '/',

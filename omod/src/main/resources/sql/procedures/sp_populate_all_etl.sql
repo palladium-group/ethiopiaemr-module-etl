@@ -14,6 +14,7 @@ BEGIN
   CALL sp_populate_etl_hiv_followup(v_last_sync);
   CALL sp_drug_event(v_last_sync);
   CALL sp_populate_etl_program_discontinuation(v_last_sync);
+  CALL sp_populate_etl_immunization_register(v_last_sync);
 
   SELECT "ETL sync complete", CONCAT("Time: ", NOW());
 END
