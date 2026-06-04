@@ -37,7 +37,7 @@
     </changeSet>
 
     <!-- ================================================================
-         1c. Create etl_immunization_register table (Routine Immunization Register)
+         1c. Create etl_immunization_register table
          ================================================================ -->
     <changeSet id="ethiopiaemretl-20250526-0001c" author="palladium">
         <preConditions onFail="MARK_RAN">
@@ -82,57 +82,8 @@
     </changeSet>
 
     <!-- ================================================================
-         2. Install stored procedures.
-            Each procedure gets its own changeset with runOnChange="true".
-            DROP IF EXISTS runs first (as plain SQL), then the CREATE body
-            is sent via sqlFile with splitStatements="false" so the full
-            procedure body reaches MySQL as a single JDBC statement.
+         2. Install stored procedures
          ================================================================ -->
-    <changeSet id="ethiopiaemretl-20250522-0002-demographics" author="palladium" runOnChange="true">
-        <comment>Install sp_populate_etl_patient_demographics (incremental)</comment>
-        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_patient_demographics</sql>
-        <sqlFile path="sql/procedures/sp_populate_etl_patient_demographics.sql"
-                 relativeToChangelogFile="false"
-                 splitStatements="false"
-                 stripComments="false" />
-    </changeSet>
-
-    <changeSet id="ethiopiaemretl-20250522-0002-enrollment" author="palladium" runOnChange="true">
-        <comment>Install sp_populate_etl_hiv_enrollment (incremental)</comment>
-        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_hiv_enrollment</sql>
-        <sqlFile path="sql/procedures/sp_populate_etl_hiv_enrollment.sql"
-                 relativeToChangelogFile="false"
-                 splitStatements="false"
-                 stripComments="false" />
-    </changeSet>
-
-    <changeSet id="ethiopiaemretl-20250522-0002-followup" author="palladium" runOnChange="true">
-        <comment>Install sp_populate_etl_hiv_followup (incremental)</comment>
-        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_hiv_followup</sql>
-        <sqlFile path="sql/procedures/sp_populate_etl_hiv_followup.sql"
-                 relativeToChangelogFile="false"
-                 splitStatements="false"
-                 stripComments="false" />
-    </changeSet>
-
-    <changeSet id="ethiopiaemretl-20250522-0002-drug-event" author="palladium" runOnChange="true">
-        <comment>Install sp_drug_event (incremental)</comment>
-        <sql>DROP PROCEDURE IF EXISTS sp_drug_event</sql>
-        <sqlFile path="sql/procedures/sp_drug_event.sql"
-                 relativeToChangelogFile="false"
-                 splitStatements="false"
-                 stripComments="false" />
-    </changeSet>
-
-    <changeSet id="ethiopiaemretl-20250522-0002-discontinuation" author="palladium" runOnChange="true">
-        <comment>Install sp_populate_etl_program_discontinuation (incremental)</comment>
-        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_program_discontinuation</sql>
-        <sqlFile path="sql/procedures/sp_populate_etl_program_discontinuation.sql"
-                 relativeToChangelogFile="false"
-                 splitStatements="false"
-                 stripComments="false" />
-    </changeSet>
-
     <changeSet id="ethiopiaemretl-20250528-0002-fn-gc-to-ec" author="palladium" runOnChange="true">
         <comment>Install fn_gc_to_ec_date — converts a Gregorian DATE to Ethiopian Calendar string DD/MM/YYYY</comment>
         <sql>DROP FUNCTION IF EXISTS fn_gc_to_ec_date</sql>
