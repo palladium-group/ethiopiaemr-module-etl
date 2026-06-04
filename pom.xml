@@ -95,6 +95,17 @@
         </pluginManagement>
     </build>
 
+    <distributionManagement>
+        <!-- Only the snapshot repo is wired up: the project is 1.0.0-SNAPSHOT and
+             no release has been cut yet. Add a <repository> entry here (and the
+             matching server in the GitHub Actions workflow) when cutting a release. -->
+        <snapshotRepository>
+            <id>mks-repo-snapshots</id>
+            <name>Mekom Solutions Nexus Snapshots</name>
+            <url>https://nexus.mekomsolutions.net/repository/maven-snapshots</url>
+        </snapshotRepository>
+    </distributionManagement>
+
     <repositories>
         <repository>
             <id>openmrs-repo</id>

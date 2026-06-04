@@ -37,6 +37,51 @@
     </changeSet>
 
     <!-- ================================================================
+         1c. Create etl_immunization_register table (Routine Immunization Register)
+         ================================================================ -->
+    <changeSet id="ethiopiaemretl-20250526-0001c" author="palladium">
+        <preConditions onFail="MARK_RAN">
+            <not><tableExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl"/></not>
+        </preConditions>
+        <comment>Create etl_immunization_register table for the Routine Immunization Register report</comment>
+        <sql>
+            CREATE TABLE ethiopiaemr_etl.etl_immunization_register (
+              patient_id          INT(11)      NOT NULL PRIMARY KEY,
+              first_encounter_id  INT(11),
+              uuid                CHAR(38),
+              visit_date          DATE,
+              infant_mrn          VARCHAR(50),
+              infant_name         VARCHAR(255),
+              dob                 DATE,
+              sex                 VARCHAR(10),
+              mother_name         VARCHAR(255),
+              mother_mrn          VARCHAR(50)  DEFAULT NULL,
+              bcg_date            DATE         DEFAULT NULL,
+              opv_0               DATE         DEFAULT NULL,
+              opv_1               DATE         DEFAULT NULL,
+              opv_2               DATE         DEFAULT NULL,
+              opv_3               DATE         DEFAULT NULL,
+              dpt_hepb_hib_1      DATE         DEFAULT NULL,
+              dpt_hepb_hib_2      DATE         DEFAULT NULL,
+              dpt_hepb_hib_3      DATE         DEFAULT NULL,
+              pcv_1               DATE         DEFAULT NULL,
+              pcv_2               DATE         DEFAULT NULL,
+              pcv_3               DATE         DEFAULT NULL,
+              rota_1              DATE         DEFAULT NULL,
+              rota_2              DATE         DEFAULT NULL,
+              ipv                 DATE         DEFAULT NULL,
+              measles_1           DATE         DEFAULT NULL,
+              measles_2           DATE         DEFAULT NULL,
+              date_created        DATETIME     NOT NULL,
+              date_last_modified  DATETIME,
+              voided              INT(11),
+              INDEX(visit_date),
+              INDEX(dob)
+            )
+        </sql>
+    </changeSet>
+
+    <!-- ================================================================
          2. Install stored procedures.
             Each procedure gets its own changeset with runOnChange="true".
             DROP IF EXISTS runs first (as plain SQL), then the CREATE body
@@ -83,6 +128,24 @@
         <comment>Install sp_populate_etl_program_discontinuation (incremental)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_program_discontinuation</sql>
         <sqlFile path="sql/procedures/sp_populate_etl_program_discontinuation.sql"
+                 relativeToChangelogFile="false"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
+    <changeSet id="ethiopiaemretl-20250528-0002-fn-gc-to-ec" author="palladium" runOnChange="true">
+        <comment>Install fn_gc_to_ec_date — converts a Gregorian DATE to Ethiopian Calendar string DD/MM/YYYY</comment>
+        <sql>DROP FUNCTION IF EXISTS fn_gc_to_ec_date</sql>
+        <sqlFile path="sql/functions/fn_gc_to_ec_date.sql"
+                 relativeToChangelogFile="false"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
+    <changeSet id="ethiopiaemretl-20250526-0002-immunization" author="palladium" runOnChange="true">
+        <comment>Install sp_populate_etl_immunization_register (incremental)</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_immunization_register</sql>
+        <sqlFile path="sql/procedures/sp_populate_etl_immunization_register.sql"
                  relativeToChangelogFile="false"
                  splitStatements="false"
                  stripComments="false" />

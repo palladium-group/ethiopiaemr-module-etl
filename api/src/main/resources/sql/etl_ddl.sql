@@ -229,4 +229,44 @@ CREATE TABLE IF NOT EXISTS ethiopiaemr_etl.etl_sync_log (
   UNIQUE KEY uq_sync_table (table_name)
 );
 
+-- -----------------------------------------------------------------------
+-- etl_immunization_register — one row per Infant Immunization Card encounter.
+-- Backs the Routine Immunization Register report. Each vaccine dose is stored
+-- on the source form as a single date obs (value_datetime) keyed by its own
+-- concept; this table flattens those into one column per dose.
+-- -----------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS ethiopiaemr_etl.etl_immunization_register (
+  patient_id          INT(11)      NOT NULL PRIMARY KEY,
+  first_encounter_id  INT(11),
+  uuid                CHAR(38),
+  visit_date          DATE,
+  infant_mrn          VARCHAR(50),
+  infant_name         VARCHAR(255),
+  dob                 DATE,
+  sex                 VARCHAR(10),
+  mother_name         VARCHAR(255),
+  mother_mrn          VARCHAR(50)  DEFAULT NULL,
+  bcg_date            DATE         DEFAULT NULL,
+  opv_0               DATE         DEFAULT NULL,
+  opv_1               DATE         DEFAULT NULL,
+  opv_2               DATE         DEFAULT NULL,
+  opv_3               DATE         DEFAULT NULL,
+  dpt_hepb_hib_1      DATE         DEFAULT NULL,
+  dpt_hepb_hib_2      DATE         DEFAULT NULL,
+  dpt_hepb_hib_3      DATE         DEFAULT NULL,
+  pcv_1               DATE         DEFAULT NULL,
+  pcv_2               DATE         DEFAULT NULL,
+  pcv_3               DATE         DEFAULT NULL,
+  rota_1              DATE         DEFAULT NULL,
+  rota_2              DATE         DEFAULT NULL,
+  ipv                 DATE         DEFAULT NULL,
+  measles_1           DATE         DEFAULT NULL,
+  measles_2           DATE         DEFAULT NULL,
+  date_created        DATETIME     NOT NULL,
+  date_last_modified  DATETIME,
+  voided              INT(11),
+  INDEX(visit_date),
+  INDEX(dob)
+);
+
 SET FOREIGN_KEY_CHECKS = 1;
