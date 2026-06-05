@@ -81,6 +81,71 @@
     </changeSet>
 
     <!-- ================================================================
+         1d. Add Routine Immunization Register detail columns
+             (address, Hep B birth-dose timing, immunization status,
+              maternal Td doses, nutrition/CINuS/dev-milestone/remarks).
+             Idempotent: each column is added only if it does not exist,
+             so this migrates existing ethiopiaemr_etl databases created
+             before these columns were part of the table.
+         ================================================================ -->
+    <changeSet id="ethiopiaemretl-20250605-0001d-woreda" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="woreda"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN woreda VARCHAR(255) DEFAULT NULL AFTER mother_mrn</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-kebele" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="kebele"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN kebele VARCHAR(255) DEFAULT NULL AFTER woreda</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-gott" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="gott"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN gott VARCHAR(100) DEFAULT NULL AFTER kebele</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-house-no" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="house_no"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN house_no VARCHAR(100) DEFAULT NULL AFTER gott</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-hepb-within" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="hepb_bd_within_24hr"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN hepb_bd_within_24hr DATE DEFAULT NULL AFTER opv_3</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-hepb-after" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="hepb_bd_after_24hr"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN hepb_bd_after_24hr DATE DEFAULT NULL AFTER hepb_bd_within_24hr</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-fully-immunized" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="fully_immunized"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN fully_immunized VARCHAR(10) DEFAULT NULL AFTER measles_2</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-td-last-preg" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="td_doses_last_pregnancy"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN td_doses_last_pregnancy INT(11) DEFAULT NULL AFTER fully_immunized</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-td-total" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="td_doses_total"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN td_doses_total INT(11) DEFAULT NULL AFTER td_doses_last_pregnancy</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-pab" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="pab"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN pab VARCHAR(10) DEFAULT NULL AFTER td_doses_total</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-nutritional" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="nutritional_screening_date"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN nutritional_screening_date DATE DEFAULT NULL AFTER pab</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-cinus" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="cinus_linked"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN cinus_linked VARCHAR(10) DEFAULT NULL AFTER nutritional_screening_date</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-dev-milestone" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="dev_milestone"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN dev_milestone VARCHAR(10) DEFAULT NULL AFTER cinus_linked</sql>
+    </changeSet>
+    <changeSet id="ethiopiaemretl-20250605-0001d-remarks" author="palladium">
+        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="remarks"/></not></preConditions>
+        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN remarks VARCHAR(255) DEFAULT NULL AFTER dev_milestone</sql>
+    </changeSet>
+
+    <!-- ================================================================
          2. Install stored procedures
          ================================================================ -->
     <changeSet id="ethiopiaemretl-20250528-0002-fn-gc-to-ec" author="palladium" runOnChange="true">
