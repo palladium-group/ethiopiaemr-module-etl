@@ -76,7 +76,7 @@
         <comment>Register periodic ETL refresh scheduler task (runs every 2 hours)</comment>
         <insert tableName="scheduler_task_config">
             <column name="name"               value="Refresh EthiopiaEMR ETL Tables" />
-            <column name="description"        value="Periodically refreshes the per-tenant ETL tables from raw OpenMRS data" />
+            <column name="description"        value="Periodically refreshes ethiopiaemr_etl tables from raw OpenMRS data" />
             <column name="schedulable_class"  value="org.openmrs.module.ethiopiaemretl.task.RefreshEtlTablesTask" />
             <column name="start_time_pattern" value="MM/dd/yyyy HH:mm:ss" />
             <column name="start_time"         valueDate="2025-05-22T23:59:59" />
@@ -87,6 +87,23 @@
             <column name="created_by"         value="1" />
             <column name="uuid"               value="e3a7f2c1-4d58-4b3a-9c2e-1a5b8d3f6e7c" />
         </insert>
+    </changeSet>
+
+    <!-- ================================================================
+         4. Correct the scheduler task description now that the ETL schema
+            is per-tenant (<db>_etl) rather than the old shared
+            ethiopiaemr_etl. This is a NEW changeset on purpose: changeset
+            -0003 above must keep its original byte content so its checksum
+            still matches already-deployed (prod) databases. The description
+            column is cosmetic, so this is a plain idempotent UPDATE.
+         ================================================================ -->
+    <changeSet id="ethiopiaemretl-20250610-0004-fix-task-description" author="palladium">
+        <comment>Update ETL refresh task description for per-tenant ETL schema</comment>
+        <sql>
+            UPDATE scheduler_task_config
+            SET description = 'Periodically refreshes the per-tenant ETL tables (&lt;db&gt;_etl) from raw OpenMRS data'
+            WHERE schedulable_class = 'org.openmrs.module.ethiopiaemretl.task.RefreshEtlTablesTask'
+        </sql>
     </changeSet>
 
 </databaseChangeLog>
