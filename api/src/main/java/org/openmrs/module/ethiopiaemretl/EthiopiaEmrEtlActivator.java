@@ -6,6 +6,7 @@ import org.hibernate.jdbc.Work;
 import org.openmrs.api.context.Context;
 import org.openmrs.api.db.hibernate.DbSessionFactory;
 import org.openmrs.module.BaseModuleActivator;
+import org.openmrs.module.ModuleException;
 
 import java.sql.CallableStatement;
 import java.sql.Connection;
@@ -33,7 +34,13 @@ public class EthiopiaEmrEtlActivator extends BaseModuleActivator {
             });
             log.info("EthiopiaEMR ETL module started — per-tenant ETL schema initialized, scheduler task registered");
         } catch (Exception e) {
-            log.error("EthiopiaEMR ETL: failed to initialize per-tenant ETL schema on startup", e);
+            // Fail startup loudly: sp_init_etl typically fails because the app DB user
+            // lacks CREATE/ALTER on its <db>_etl schema. Swallowing it would let the
+            // module "start" while every later sync fails with an opaque error, so we
+            // surface it here as a startup failure instead.
+            throw new ModuleException("EthiopiaEMR ETL: failed to initialize the per-tenant ETL "
+                    + "schema on startup. The app DB user needs CREATE + ALTER on its <db>_etl "
+                    + "schema. ETL will not function until this is resolved.", e);
         }
     }
 

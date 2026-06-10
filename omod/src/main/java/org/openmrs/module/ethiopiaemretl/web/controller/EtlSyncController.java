@@ -137,8 +137,11 @@ public class EtlSyncController {
                     String etlDb;
                     try (Statement dbStmt = conn.createStatement();
                          ResultSet dbRs = dbStmt.executeQuery("SELECT DATABASE()")) {
-                        dbRs.next();
-                        etlDb = dbRs.getString(1) + "_etl";
+                        String dbName = dbRs.next() ? dbRs.getString(1) : null;
+                        if (dbName == null) {
+                            throw new SQLException("Could not resolve the connected database name (DATABASE() returned NULL)");
+                        }
+                        etlDb = dbName + "_etl";
                     }
                     String sql = "SELECT table_name, sync_status, last_sync, duration_ms, records_processed " +
                                  "FROM `" + etlDb + "`.etl_sync_log ORDER BY table_name";
