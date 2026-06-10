@@ -5,23 +5,15 @@
                    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-1.9.xsd">
 
     <!-- ================================================================
-         1. Install ETL schema bootstrap helpers
-            Schema, flat tables, and column migrations are NOT created by
-            Liquibase anymore: the ETL schema is per-tenant
-            (CONCAT(DATABASE(), '_etl')), a name Liquibase cannot resolve.
-            Instead sp_init_etl builds the tenant's schema + tables at
-            runtime, and the module activator calls it on startup.
+         1. Install ETL schema bootstrap
+            Schema and flat tables are NOT created by Liquibase anymore: the
+            ETL schema is per-tenant (CONCAT(DATABASE(), '_etl')), a name
+            Liquibase cannot resolve. Instead sp_init_etl builds the tenant's
+            schema + tables at runtime, and the module activator calls it on
+            startup.
          ================================================================ -->
-    <changeSet id="ethiopiaemretl-20250610-0001-add-column-helper" author="palladium" runOnChange="true">
-        <comment>Install sp_add_etl_column — idempotent ADD COLUMN helper for the per-tenant ETL schema</comment>
-        <sql>DROP PROCEDURE IF EXISTS sp_add_etl_column</sql>
-        <sqlFile path="sql/procedures/sp_add_etl_column.sql"
-                 splitStatements="false"
-                 stripComments="false" />
-    </changeSet>
-
     <changeSet id="ethiopiaemretl-20250610-0001-init-etl" author="palladium" runOnChange="true">
-        <comment>Install sp_init_etl — creates the per-tenant &lt;db&gt;_etl schema, flat tables, and column migrations</comment>
+        <comment>Install sp_init_etl — creates the per-tenant &lt;db&gt;_etl schema and flat tables</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_init_etl</sql>
         <sqlFile path="sql/procedures/sp_init_etl.sql"
                  splitStatements="false"

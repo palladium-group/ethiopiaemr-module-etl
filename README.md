@@ -132,7 +132,7 @@ The module exposes REST endpoints under `/ws/rest/v1/ethiopiaemretl/` for progra
 
 ### Adding a new ETL table
 
-1. **Add the table to `sp_init_etl`** — add a `CREATE TABLE IF NOT EXISTS` for the new flat table (built via dynamic SQL against ``` `', etl_db, '`.your_table ```), plus any idempotent `sp_add_etl_column` calls for later column additions.
+1. **Add the table to `sp_init_etl`** — add a `CREATE TABLE IF NOT EXISTS` for the new flat table (built via dynamic SQL against ``` `', etl_db, '`.your_table ```) with its full current column set. To add a column to an existing table later, extend this `CREATE TABLE` and bump the changeset so fresh tenants get it; migrate already-deployed tenant schemas with a separate idempotent step.
 2. **Write the populate procedure** — create a new stored procedure in `omod/src/main/resources/sql/procedures/` that accepts a `last_sync` datetime parameter and performs an upsert into the new flat table.
 3. **Register in the master procedure** — add a `CALL` to the new procedure inside `sp_populate_all_etl`.
 4. **Add a Liquibase changeset** — add an `sqlFile` entry in `liquibase.xml` pointing to the new procedure file, with `runOnChange="true"`.

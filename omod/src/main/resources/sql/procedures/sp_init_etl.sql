@@ -16,7 +16,9 @@
 -- schema, so each tenant self-isolates with no per-tenant configuration.
 --
 -- It is safe to call repeatedly (idempotent): the activator calls it on
--- module startup, and sp_recreate_all_etl calls it before rebuilding.
+-- module startup, and sp_recreate_all_etl calls it before rebuilding. The
+-- CREATE TABLE IF NOT EXISTS below carries the full current column set, so a
+-- fresh tenant gets every column and a re-run is a no-op.
 -- All statements are built dynamically because MySQL does not allow a schema
 -- name to be parameterized in a static statement.
 -- -----------------------------------------------------------------------
@@ -94,39 +96,6 @@ BEGIN
     'INDEX(visit_date),',
     'INDEX(dob))');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
-
-  -- 4. Idempotent column migrations ------------------------------------
-  --    Migrates per-tenant schemas created before a column existed. Each
-  --    ADD COLUMN runs only when information_schema shows it is missing,
-  --    so re-running sp_init_etl is a no-op once the schema is current.
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'woreda',
-       'VARCHAR(255) DEFAULT NULL AFTER mother_mrn');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'kebele',
-       'VARCHAR(255) DEFAULT NULL AFTER woreda');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'gott',
-       'VARCHAR(100) DEFAULT NULL AFTER kebele');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'house_no',
-       'VARCHAR(100) DEFAULT NULL AFTER gott');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'hepb_bd_within_24hr',
-       'DATE DEFAULT NULL AFTER opv_3');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'hepb_bd_after_24hr',
-       'DATE DEFAULT NULL AFTER hepb_bd_within_24hr');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'fully_immunized',
-       'VARCHAR(10) DEFAULT NULL AFTER measles_2');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'td_doses_last_pregnancy',
-       'INT(11) DEFAULT NULL AFTER fully_immunized');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'td_doses_total',
-       'INT(11) DEFAULT NULL AFTER td_doses_last_pregnancy');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'pab',
-       'VARCHAR(10) DEFAULT NULL AFTER td_doses_total');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'nutritional_screening_date',
-       'DATE DEFAULT NULL AFTER pab');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'cinus_linked',
-       'VARCHAR(10) DEFAULT NULL AFTER nutritional_screening_date');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'dev_milestone',
-       'VARCHAR(10) DEFAULT NULL AFTER cinus_linked');
-  CALL sp_add_etl_column(etl_db, 'etl_immunization_register', 'remarks',
-       'VARCHAR(255) DEFAULT NULL AFTER dev_milestone');
 
   SET FOREIGN_KEY_CHECKS = 1;
 END
