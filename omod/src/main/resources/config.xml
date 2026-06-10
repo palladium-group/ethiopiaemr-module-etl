@@ -9,7 +9,8 @@
     <package>org.openmrs.module.ethiopiaemretl</package>
     <author>Palladium</author>
     <description>
-        Installs the ethiopiaemr_etl database schema and stored procedures via Liquibase.
+        Installs the ETL stored procedures via Liquibase and creates a per-tenant
+        ETL schema (named &lt;openmrs-db&gt;_etl) at runtime via sp_init_etl.
         Registers a scheduler task that refreshes ETL tables every 2 hours so that
         MOH 731 and other ETL-backed reports always show current data.
     </description>

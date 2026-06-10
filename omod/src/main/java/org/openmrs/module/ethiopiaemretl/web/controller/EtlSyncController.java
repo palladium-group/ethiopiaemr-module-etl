@@ -131,8 +131,17 @@ public class EtlSyncController {
             sf.getCurrentSession().doWork(new Work() {
                 @Override
                 public void execute(Connection conn) throws SQLException {
+                    // ETL data lives in the tenant-specific schema <openmrs-db>_etl.
+                    // Resolve the connected database name and build the schema name,
+                    // matching CONCAT(DATABASE(),'_etl') used by the ETL procedures.
+                    String etlDb;
+                    try (Statement dbStmt = conn.createStatement();
+                         ResultSet dbRs = dbStmt.executeQuery("SELECT DATABASE()")) {
+                        dbRs.next();
+                        etlDb = dbRs.getString(1) + "_etl";
+                    }
                     String sql = "SELECT table_name, sync_status, last_sync, duration_ms, records_processed " +
-                                 "FROM ethiopiaemr_etl.etl_sync_log ORDER BY table_name";
+                                 "FROM `" + etlDb + "`.etl_sync_log ORDER BY table_name";
                     try (Statement stmt = conn.createStatement();
                          ResultSet rs = stmt.executeQuery(sql)) {
                         while (rs.next()) {

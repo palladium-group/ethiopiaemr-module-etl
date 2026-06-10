@@ -6,9 +6,11 @@ An OpenMRS module that installs and maintains the ETL (Extract–Transform–Loa
 
 ## Background
 
-The EthiopiaEMR ETL Module pre-aggregates clinical data from the transactional OpenMRS database into a dedicated flat-table schema (`ethiopiaemr_etl`). This separation keeps reporting queries fast and ensures the live patient database is never burdened by complex analytical queries.
+The EthiopiaEMR ETL Module pre-aggregates clinical data from the transactional OpenMRS database into a dedicated flat-table schema. This separation keeps reporting queries fast and ensures the live patient database is never burdened by complex analytical queries.
 
-On startup, the module uses Liquibase to create the target schema and install all stored procedures. A scheduled background task then runs periodically to keep the flat tables up to date incrementally. An administration page is also provided for manual control — allowing a full table recreation or an on-demand incremental refresh at any time.
+The ETL schema is **per-tenant**: its name is derived at runtime as `<openmrs-db>_etl` (e.g. `openmrs_adama` → `openmrs_adama_etl`) via `CONCAT(DATABASE(), '_etl')`. Because every tenant runs the procedures on its own OpenMRS connection, each tenant writes into its own isolated ETL schema with no per-tenant configuration. (Previously a single shared `ethiopiaemr_etl` schema was used, which caused tenants to overwrite each other's data.)
+
+On startup, the module uses Liquibase to install the stored procedures, and the activator calls `sp_init_etl()` to create the tenant's `<db>_etl` schema and flat tables. A scheduled background task then runs periodically to keep the flat tables up to date incrementally. An administration page is also provided for manual control — allowing a full table recreation or an on-demand incremental refresh at any time.
 
 The ETL layer is a prerequisite for the **EthiopiaEMR Reports Module**, which reads exclusively from the flat tables produced here.
 
@@ -62,7 +64,7 @@ cp omod/target/ethiopiaemretl-omod-1.0.0-SNAPSHOT.omod \
 
 ### 3. Initial ETL load
 
-On first install, Liquibase automatically creates the `ethiopiaemr_etl` schema and installs the stored procedures. However, the flat tables will be empty until a sync is triggered.
+On first install, Liquibase installs the stored procedures and the module activator creates the per-tenant `<db>_etl` schema and flat tables. However, the flat tables will be empty until a sync is triggered.
 
 To perform the initial full load:
 
@@ -101,24 +103,22 @@ ethiopiaemr-module-etl/
 │       │       └── task/
 │       │           └── RefreshEtlTablesTask.java   # Scheduled sync task
 │       └── resources/
-│           ├── liquibase/
-│           │   └── liquibase.xml                   # Schema + procedure install
-│           └── sql/
-│               ├── etl_ddl.sql                     # Creates ethiopiaemr_etl schema and tables
-│               ├── etl_dml.sql                     # Seed / reference data
-│               └── procedures/                     # Stored procedure definitions
+│           └── (no ETL resources — all SQL lives in omod/src)
 ├── omod/                             # Web layer (Spring MVC, GSP pages)
 │   └── src/main/
 │       ├── java/
 │       │   └── org/openmrs/module/ethiopiaemretl/web/controller/
 │       │       └── EtlSyncController.java          # REST endpoints for manual sync
 │       ├── resources/
-│       │   └── sql/procedures/                     # Authoritative procedure copies (loaded by Liquibase)
+│       │   ├── liquibase.xml                       # Procedure install (loaded by OpenMRS)
+│       │   └── sql/
+│       │       ├── functions/                      # SQL function definitions
+│       │       └── procedures/                     # Stored procedure definitions (incl. sp_init_etl)
 │       └── webapp/pages/etl/
 │           └── sync.gsp                            # ETL Administration UI page
 ```
 
-> **Important:** Two copies of the SQL procedures exist (`api/src` and `omod/src`). Liquibase loads exclusively from the `omod/src` copy. Always edit the `omod/src` copy, or sync both after making changes.
+> **Note:** All ETL SQL and the Liquibase changelog live in `omod/src/main/resources`. OpenMRS loads them from there; the `api` module contains only Java.
 
 ### REST API
 
@@ -132,13 +132,13 @@ The module exposes REST endpoints under `/ws/rest/v1/ethiopiaemretl/` for progra
 
 ### Adding a new ETL table
 
-1. **Add the DDL** — define the new flat table in `etl_ddl.sql` (and update `sp_recreate_all_etl` to drop/recreate it).
+1. **Add the table to `sp_init_etl`** — add a `CREATE TABLE IF NOT EXISTS` for the new flat table (built via dynamic SQL against ``` `', etl_db, '`.your_table ```), plus any idempotent `sp_add_etl_column` calls for later column additions.
 2. **Write the populate procedure** — create a new stored procedure in `omod/src/main/resources/sql/procedures/` that accepts a `last_sync` datetime parameter and performs an upsert into the new flat table.
 3. **Register in the master procedure** — add a `CALL` to the new procedure inside `sp_populate_all_etl`.
 4. **Add a Liquibase changeset** — add an `sqlFile` entry in `liquibase.xml` pointing to the new procedure file, with `runOnChange="true"`.
 5. Build and redeploy the module, then trigger a **Recreate Tables** to initialise the new table.
 
-All stored procedures must use **unqualified table names** when reading from the OpenMRS source (e.g. `FROM person`, not `FROM openmrs.person`) so that they run against whichever database OpenMRS is connected to. The `ethiopiaemr_etl.` prefix must be kept for writes to the flat-table target schema.
+The ETL target schema is per-tenant and is **not** known at write time, so every procedure derives it as `SET etl_db = CONCAT(DATABASE(), '_etl');` and references ETL tables through dynamic SQL (`PREPARE`/`EXECUTE`) — e.g. `` CONCAT('INSERT INTO `', etl_db, '`.your_table ...') ``. Reads from the raw OpenMRS source use **unqualified table names** (e.g. `FROM person`, not `FROM openmrs.person`) so they run against whichever database OpenMRS is connected to.
 
 ---
 

@@ -5,144 +5,27 @@
                    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-1.9.xsd">
 
     <!-- ================================================================
-         1. Create ethiopiaemr_etl database and flat tables
+         1. Install ETL schema bootstrap helpers
+            Schema, flat tables, and column migrations are NOT created by
+            Liquibase anymore: the ETL schema is per-tenant
+            (CONCAT(DATABASE(), '_etl')), a name Liquibase cannot resolve.
+            Instead sp_init_etl builds the tenant's schema + tables at
+            runtime, and the module activator calls it on startup.
          ================================================================ -->
-    <changeSet id="ethiopiaemretl-20250522-0001" author="palladium">
-        <comment>Create ethiopiaemr_etl database and ETL flat tables</comment>
-        <sqlFile path="sql/etl_ddl.sql"
-                 endDelimiter=";"
-                 stripComments="true" />
+    <changeSet id="ethiopiaemretl-20250610-0001-add-column-helper" author="palladium" runOnChange="true">
+        <comment>Install sp_add_etl_column — idempotent ADD COLUMN helper for the per-tenant ETL schema</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_add_etl_column</sql>
+        <sqlFile path="sql/procedures/sp_add_etl_column.sql"
+                 splitStatements="false"
+                 stripComments="false" />
     </changeSet>
 
-    <!-- ================================================================
-         1b. Create etl_sync_log table (incremental sync tracking)
-         ================================================================ -->
-    <changeSet id="ethiopiaemretl-20250522-0001b" author="palladium">
-        <preConditions onFail="MARK_RAN">
-            <not><tableExists tableName="etl_sync_log" schemaName="ethiopiaemr_etl"/></not>
-        </preConditions>
-        <comment>Create etl_sync_log table for incremental sync tracking</comment>
-        <sql>
-            CREATE TABLE ethiopiaemr_etl.etl_sync_log (
-              id                INT(11)      NOT NULL AUTO_INCREMENT PRIMARY KEY,
-              table_name        VARCHAR(100) NOT NULL,
-              sync_status       VARCHAR(20)  NOT NULL DEFAULT 'success',
-              last_sync         DATETIME     NOT NULL,
-              duration_ms       INT(11)      DEFAULT NULL,
-              records_processed INT(11)      DEFAULT NULL,
-              UNIQUE KEY uq_sync_table (table_name)
-            )
-        </sql>
-    </changeSet>
-
-    <!-- ================================================================
-         1c. Create etl_immunization_register table
-         ================================================================ -->
-    <changeSet id="ethiopiaemretl-20250526-0001c" author="palladium">
-        <preConditions onFail="MARK_RAN">
-            <not><tableExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl"/></not>
-        </preConditions>
-        <comment>Create etl_immunization_register table for the Routine Immunization Register report</comment>
-        <sql>
-            CREATE TABLE ethiopiaemr_etl.etl_immunization_register (
-              patient_id          INT(11)      NOT NULL PRIMARY KEY,
-              first_encounter_id  INT(11),
-              uuid                CHAR(38),
-              visit_date          DATE,
-              infant_mrn          VARCHAR(50),
-              infant_name         VARCHAR(255),
-              dob                 DATE,
-              sex                 VARCHAR(10),
-              mother_name         VARCHAR(255),
-              mother_mrn          VARCHAR(50)  DEFAULT NULL,
-              bcg_date            DATE         DEFAULT NULL,
-              opv_0               DATE         DEFAULT NULL,
-              opv_1               DATE         DEFAULT NULL,
-              opv_2               DATE         DEFAULT NULL,
-              opv_3               DATE         DEFAULT NULL,
-              dpt_hepb_hib_1      DATE         DEFAULT NULL,
-              dpt_hepb_hib_2      DATE         DEFAULT NULL,
-              dpt_hepb_hib_3      DATE         DEFAULT NULL,
-              pcv_1               DATE         DEFAULT NULL,
-              pcv_2               DATE         DEFAULT NULL,
-              pcv_3               DATE         DEFAULT NULL,
-              rota_1              DATE         DEFAULT NULL,
-              rota_2              DATE         DEFAULT NULL,
-              ipv                 DATE         DEFAULT NULL,
-              measles_1           DATE         DEFAULT NULL,
-              measles_2           DATE         DEFAULT NULL,
-              date_created        DATETIME     NOT NULL,
-              date_last_modified  DATETIME,
-              voided              INT(11),
-              INDEX(visit_date),
-              INDEX(dob)
-            )
-        </sql>
-    </changeSet>
-
-    <!-- ================================================================
-         1d. Add Routine Immunization Register detail columns
-             (address, Hep B birth-dose timing, immunization status,
-              maternal Td doses, nutrition/CINuS/dev-milestone/remarks).
-             Idempotent: each column is added only if it does not exist,
-             so this migrates existing ethiopiaemr_etl databases created
-             before these columns were part of the table.
-         ================================================================ -->
-    <changeSet id="ethiopiaemretl-20250605-0001d-woreda" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="woreda"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN woreda VARCHAR(255) DEFAULT NULL AFTER mother_mrn</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-kebele" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="kebele"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN kebele VARCHAR(255) DEFAULT NULL AFTER woreda</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-gott" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="gott"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN gott VARCHAR(100) DEFAULT NULL AFTER kebele</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-house-no" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="house_no"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN house_no VARCHAR(100) DEFAULT NULL AFTER gott</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-hepb-within" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="hepb_bd_within_24hr"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN hepb_bd_within_24hr DATE DEFAULT NULL AFTER opv_3</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-hepb-after" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="hepb_bd_after_24hr"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN hepb_bd_after_24hr DATE DEFAULT NULL AFTER hepb_bd_within_24hr</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-fully-immunized" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="fully_immunized"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN fully_immunized VARCHAR(10) DEFAULT NULL AFTER measles_2</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-td-last-preg" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="td_doses_last_pregnancy"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN td_doses_last_pregnancy INT(11) DEFAULT NULL AFTER fully_immunized</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-td-total" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="td_doses_total"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN td_doses_total INT(11) DEFAULT NULL AFTER td_doses_last_pregnancy</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-pab" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="pab"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN pab VARCHAR(10) DEFAULT NULL AFTER td_doses_total</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-nutritional" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="nutritional_screening_date"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN nutritional_screening_date DATE DEFAULT NULL AFTER pab</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-cinus" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="cinus_linked"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN cinus_linked VARCHAR(10) DEFAULT NULL AFTER nutritional_screening_date</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-dev-milestone" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="dev_milestone"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN dev_milestone VARCHAR(10) DEFAULT NULL AFTER cinus_linked</sql>
-    </changeSet>
-    <changeSet id="ethiopiaemretl-20250605-0001d-remarks" author="palladium">
-        <preConditions onFail="MARK_RAN"><not><columnExists tableName="etl_immunization_register" schemaName="ethiopiaemr_etl" columnName="remarks"/></not></preConditions>
-        <sql>ALTER TABLE ethiopiaemr_etl.etl_immunization_register ADD COLUMN remarks VARCHAR(255) DEFAULT NULL AFTER dev_milestone</sql>
+    <changeSet id="ethiopiaemretl-20250610-0001-init-etl" author="palladium" runOnChange="true">
+        <comment>Install sp_init_etl — creates the per-tenant &lt;db&gt;_etl schema, flat tables, and column migrations</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_init_etl</sql>
+        <sqlFile path="sql/procedures/sp_init_etl.sql"
+                 splitStatements="false"
+                 stripComments="false" />
     </changeSet>
 
     <!-- ================================================================
@@ -193,7 +76,7 @@
         <comment>Register periodic ETL refresh scheduler task (runs every 2 hours)</comment>
         <insert tableName="scheduler_task_config">
             <column name="name"               value="Refresh EthiopiaEMR ETL Tables" />
-            <column name="description"        value="Periodically refreshes ethiopiaemr_etl tables from raw OpenMRS data" />
+            <column name="description"        value="Periodically refreshes the per-tenant ETL tables from raw OpenMRS data" />
             <column name="schedulable_class"  value="org.openmrs.module.ethiopiaemretl.task.RefreshEtlTablesTask" />
             <column name="start_time_pattern" value="MM/dd/yyyy HH:mm:ss" />
             <column name="start_time"         valueDate="2025-05-22T23:59:59" />
