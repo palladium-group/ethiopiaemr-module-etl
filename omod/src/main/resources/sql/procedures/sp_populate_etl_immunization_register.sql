@@ -1,8 +1,14 @@
 CREATE PROCEDURE sp_populate_etl_immunization_register(IN last_sync DATETIME)
 BEGIN
+  -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
+  -- target tables are referenced via dynamic SQL because the schema name is
+  -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
+  -- stay unqualified and resolve to the connected tenant database.
   DECLARE start_time BIGINT;
   DECLARE rows_affected INT DEFAULT 0;
+  DECLARE etl_db VARCHAR(64);
   SET SESSION sql_mode = '';
+  SET etl_db = CONCAT(DATABASE(), '_etl');
   SET start_time = UNIX_TIMESTAMP(NOW(3)) * 1000;
   SELECT "Processing immunization register", CONCAT("Time: ", NOW());
 
@@ -40,10 +46,15 @@ BEGIN
          OR o.date_created  >= last_sync
          OR o.date_voided   >= last_sync);
 
-  DELETE r FROM ethiopiaemr_etl.etl_immunization_register r
-  INNER JOIN _imm_affected_patients a ON a.patient_id = r.patient_id;
+  -- Remove existing register rows for affected patients so the pivot below
+  -- rebuilds them in full (avoids partial rows when a single dose is edited).
+  SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_immunization_register r ',
+                  'INNER JOIN _imm_affected_patients a ON a.patient_id = r.patient_id');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
-  INSERT INTO ethiopiaemr_etl.etl_immunization_register (
+  -- The pivot/INSERT is wrapped in dynamic SQL only to template the ETL target
+  -- schema. Note literal single quotes inside are doubled ('') for CONCAT.
+  SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_immunization_register (
     patient_id, first_encounter_id, uuid, visit_date,
     infant_mrn, infant_name, dob, sex, mother_name, mother_mrn,
     woreda, kebele, house_no,
@@ -59,12 +70,11 @@ BEGIN
     e.uuid,
     DATE(e.encounter_datetime)                                               AS visit_date,
     hid.identifier                                                           AS infant_mrn,
-    TRIM(CONCAT_WS(' ', pn.given_name, pn.middle_name, pn.family_name))      AS infant_name,
+    TRIM(CONCAT_WS('' '', pn.given_name, pn.middle_name, pn.family_name))     AS infant_name,
     p.birthdate                                                              AS dob,
     p.gender                                                                 AS sex,
-    TRIM(CONCAT_WS(' ', mpn.given_name, mpn.middle_name, mpn.family_name))   AS mother_name,
+    TRIM(CONCAT_WS('' '', mpn.given_name, mpn.middle_name, mpn.family_name))  AS mother_name,
     mhid.identifier                                                          AS mother_mrn,
-    -- Address hierarchy (registration form): Woreda=address4, Kebele=address5, House No=address2.
     pa.address4                                                              AS woreda,
     pa.address5                                                              AS kebele,
     pa.address2                                                              AS house_no,
@@ -75,16 +85,14 @@ BEGIN
     agg.rota_1, agg.rota_2,
     agg.ipv,
     agg.measles_1, agg.measles_2,
-    -- Fully immunized = all routine EPI antigens received by 12 months:
-    -- BCG, OPV 0-3, Penta (DPT-HepB-Hib) 1-3, PCV 1-3, Measles 1.
     IF(agg.bcg_date IS NOT NULL
        AND agg.opv_0 IS NOT NULL AND agg.opv_1 IS NOT NULL AND agg.opv_2 IS NOT NULL AND agg.opv_3 IS NOT NULL
        AND agg.dpt_hepb_hib_1 IS NOT NULL AND agg.dpt_hepb_hib_2 IS NOT NULL AND agg.dpt_hepb_hib_3 IS NOT NULL
        AND agg.pcv_1 IS NOT NULL AND agg.pcv_2 IS NOT NULL AND agg.pcv_3 IS NOT NULL
        AND agg.measles_1 IS NOT NULL,
-       'Yes', 'No')                                                          AS fully_immunized,
+       ''Yes'', ''No'')                                                       AS fully_immunized,
     e.date_created,
-    IF((e.date_changed = '0000-00-00 00:00:00' OR e.date_changed = e.date_created), NULL, e.date_changed) AS date_last_modified,
+    IF((e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created), NULL, e.date_changed) AS date_last_modified,
     0                                                                        AS voided
   FROM (
     SELECT
@@ -119,9 +127,6 @@ BEGIN
         AND o.concept_id IN (984, 1410, 1418)
         AND e.patient_id IN (SELECT patient_id FROM _imm_affected_patients)
       GROUP BY e.patient_id, e.encounter_id
-      -- Keep only encounters whose coded vaccine maps to a register column.
-      -- Vaccines outside this register (e.g. COVID, HPV, Td) are dropped so they
-      -- neither set the visit date nor produce empty register rows.
       HAVING vaccine_coded IN (886, 783, 781, 1423, 1422, 36, 159701)
          AND vax_date IS NOT NULL
     ) doses
@@ -138,27 +143,30 @@ BEGIN
   LEFT JOIN person_name pn ON pn.person_id = agg.patient_id AND pn.voided = 0 AND pn.preferred = 1
   LEFT JOIN patient_identifier hid
     ON hid.patient_id = agg.patient_id AND hid.voided = 0
-    AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = 'cce42242-9e55-40a6-8739-1e6be1369bbe' LIMIT 1)
+    AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
   LEFT JOIN relationship rel
     ON rel.person_b = agg.patient_id AND rel.relationship = 3 AND rel.voided = 0
   LEFT JOIN person_name mpn
     ON mpn.person_id = rel.person_a AND mpn.voided = 0 AND mpn.preferred = 1
   LEFT JOIN patient_identifier mhid
     ON mhid.patient_id = rel.person_a AND mhid.voided = 0
-    AND mhid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = 'cce42242-9e55-40a6-8739-1e6be1369bbe' LIMIT 1)
+    AND mhid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
   LEFT JOIN person_address pa
-    ON pa.person_id = agg.patient_id AND pa.voided = 0 AND pa.preferred = 1;
-
+    ON pa.person_id = agg.patient_id AND pa.voided = 0 AND pa.preferred = 1');
+  PREPARE st FROM @s; EXECUTE st;
   SET rows_affected = ROW_COUNT();
+  DEALLOCATE PREPARE st;
+
   DROP TEMPORARY TABLE IF EXISTS _imm_affected_patients;
 
-  INSERT INTO ethiopiaemr_etl.etl_sync_log (table_name, sync_status, last_sync, duration_ms, records_processed)
-  VALUES ('etl_immunization_register', 'success', NOW(),
-          (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, rows_affected)
-  ON DUPLICATE KEY UPDATE
-    sync_status = 'success', last_sync = NOW(),
-    duration_ms = (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time,
-    records_processed = rows_affected;
+  SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_sync_log ',
+    '(table_name, sync_status, last_sync, duration_ms, records_processed) ',
+    'VALUES (''etl_immunization_register'', ''success'', NOW(), ',
+    (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
+    'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
+    'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
+    'records_processed = ', rows_affected);
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed immunization register", CONCAT("Time: ", NOW());
 END

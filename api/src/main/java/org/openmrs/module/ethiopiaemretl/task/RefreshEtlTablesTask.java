@@ -14,9 +14,10 @@ import java.sql.SQLException;
 import java.sql.Statement;
 
 /**
- * Scheduled task that refreshes ethiopiaemr_etl tables by calling
- * sp_populate_all_etl() on the same connection used by OpenMRS (openmrs DB),
- * which can cross-query into ethiopiaemr_etl.* tables.
+ * Scheduled task that refreshes the per-tenant ETL tables by calling
+ * sp_populate_all_etl() on the same connection used by OpenMRS. The procedure
+ * derives its target schema as CONCAT(DATABASE(), '_etl') and cross-queries
+ * from the connected tenant's raw OpenMRS tables into that schema.
  *
  */
 public class RefreshEtlTablesTask extends AbstractTask {
