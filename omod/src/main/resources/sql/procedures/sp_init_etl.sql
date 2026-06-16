@@ -97,5 +97,69 @@ BEGIN
     'INDEX(dob))');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 4. etl_anc_register (full current shape) ---------------------------
+  --    Row-per-(mother, ANC contact). The source form models 8 contacts as
+  --    separate sections that reuse the same concept IDs, so a contact is
+  --    distinguished by its encounter (concept b9c0d1e2-… = Contact/Visit
+  --    Number 1-8). Per-mother fields (lnmp, edd, the HIV/counseling block)
+  --    are denormalized onto every contact row so the report renderer can
+  --    merge them vertically per mother.
+  --    Columns 14,15,17,22,24,25,27,28,29,32 of the paper register have no
+  --    clean source field on the current form and are intentionally always
+  --    NULL (declared so the report SQL can reference them): hepb_treatment,
+  --    hepb_prophylaxis, ifa_tabs, target_pop_cat, linked_pmtct,
+  --    known_pos_from_art, partner_hiv_result, partner_target_pop,
+  --    partner_linked_art, counsel_ecd.
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_anc_register (',
+    'patient_id           INT(11)      NOT NULL,',
+    'contact_number       INT(11)      NOT NULL,',
+    'encounter_id         INT(11),',
+    'uuid                 CHAR(38),',
+    -- per-mother demography (from patient tables, repeated on each contact row)
+    'mother_name          VARCHAR(255) DEFAULT NULL,',
+    'mrn                  VARCHAR(50)  DEFAULT NULL,',
+    'age                  INT(11)      DEFAULT NULL,',
+    'kebele               VARCHAR(255) DEFAULT NULL,',
+    'woreda               VARCHAR(255) DEFAULT NULL,',
+    -- per-mother (repeated on each contact row)
+    'lnmp                 DATE         DEFAULT NULL,',
+    'edd                  DATE         DEFAULT NULL,',
+    -- per-contact
+    'contact_date         DATE         DEFAULT NULL,',
+    'ga_weeks             INT(11)      DEFAULT NULL,',
+    'ultrasound_within_24w VARCHAR(10) DEFAULT NULL,',
+    'syphilis_result      VARCHAR(20)  DEFAULT NULL,',
+    'syphilis_treated     VARCHAR(10)  DEFAULT NULL,',
+    'hepb_result          VARCHAR(20)  DEFAULT NULL,',
+    'hepb_treatment       VARCHAR(10)  DEFAULT NULL,',  -- col 14: always NULL (no source)
+    'hepb_prophylaxis     VARCHAR(10)  DEFAULT NULL,',  -- col 15: always NULL (no source)
+    'td_dose              VARCHAR(20)  DEFAULT NULL,',
+    'ifa_tabs             INT(11)      DEFAULT NULL,',   -- col 17: always NULL (no source)
+    'deworming            VARCHAR(10)  DEFAULT NULL,',
+    'muac                 DECIMAL(5,1) DEFAULT NULL,',
+    -- per-mother HIV / counseling block (page-2 Initial Evaluation)
+    'hiv_accepted         VARCHAR(10)  DEFAULT NULL,',
+    'hiv_result           VARCHAR(20)  DEFAULT NULL,',
+    'target_pop_cat       VARCHAR(50)  DEFAULT NULL,',  -- col 22: always NULL (no source)
+    'hiv_posttest_counsel VARCHAR(10)  DEFAULT NULL,',
+    'linked_pmtct         VARCHAR(10)  DEFAULT NULL,',  -- col 24: always NULL (no source)
+    'known_pos_from_art   VARCHAR(10)  DEFAULT NULL,',  -- col 25: always NULL (no source)
+    'partner_hiv_accepted VARCHAR(10)  DEFAULT NULL,',
+    'partner_hiv_result   VARCHAR(20)  DEFAULT NULL,',  -- col 27: always NULL (no source)
+    'partner_target_pop   VARCHAR(50)  DEFAULT NULL,',  -- col 28: always NULL (no source)
+    'partner_linked_art   VARCHAR(10)  DEFAULT NULL,',  -- col 29: always NULL (no source)
+    'counsel_danger       VARCHAR(10)  DEFAULT NULL,',
+    'counsel_nutrition    VARCHAR(10)  DEFAULT NULL,',
+    'counsel_ecd          VARCHAR(10)  DEFAULT NULL,',  -- col 32: always NULL (no source)
+    'counsel_infant_feed  VARCHAR(10)  DEFAULT NULL,',
+    'counsel_fp           VARCHAR(10)  DEFAULT NULL,',
+    'remarks              VARCHAR(255) DEFAULT NULL,',
+    'date_created         DATETIME     NOT NULL,',
+    'date_last_modified   DATETIME,',
+    'voided               INT(11),',
+    'PRIMARY KEY (patient_id, contact_number),',
+    'INDEX(contact_date))');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
