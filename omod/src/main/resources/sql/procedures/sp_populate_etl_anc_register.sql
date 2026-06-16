@@ -93,6 +93,7 @@ BEGIN
          OR e.date_changed  >= last_sync
          OR e.date_voided   >= last_sync
          OR o.date_created  >= last_sync
+         OR o.date_changed  >= last_sync
          OR o.date_voided   >= last_sync);
 
   -- Remove existing rows for affected patients so the rebuild below is full
@@ -186,7 +187,7 @@ BEGIN
     m.counsel_infant_feed, m.counsel_fp,
     c.remarks,
     e.date_created,
-    IF((e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created), NULL, e.date_changed),
+    IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed),
     0
   FROM (
     SELECT
@@ -222,7 +223,38 @@ BEGIN
     ON hid.patient_id = c.patient_id AND hid.voided = 0
     AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
   LEFT JOIN person_address pa
-    ON pa.person_id = c.patient_id AND pa.voided = 0 AND pa.preferred = 1');
+    ON pa.person_id = c.patient_id AND pa.voided = 0 AND pa.preferred = 1
+  ON DUPLICATE KEY UPDATE
+    encounter_id         = VALUES(encounter_id),
+    uuid                 = VALUES(uuid),
+    mother_name          = VALUES(mother_name),
+    mrn                  = VALUES(mrn),
+    age                  = VALUES(age),
+    kebele               = VALUES(kebele),
+    woreda               = VALUES(woreda),
+    lnmp                 = VALUES(lnmp),
+    edd                  = VALUES(edd),
+    contact_date         = VALUES(contact_date),
+    ga_weeks             = VALUES(ga_weeks),
+    ultrasound_within_24w= VALUES(ultrasound_within_24w),
+    syphilis_result      = VALUES(syphilis_result),
+    syphilis_treated     = VALUES(syphilis_treated),
+    hepb_result          = VALUES(hepb_result),
+    td_dose              = VALUES(td_dose),
+    deworming            = VALUES(deworming),
+    muac                 = VALUES(muac),
+    hiv_accepted         = VALUES(hiv_accepted),
+    hiv_result           = VALUES(hiv_result),
+    hiv_posttest_counsel = VALUES(hiv_posttest_counsel),
+    partner_hiv_accepted = VALUES(partner_hiv_accepted),
+    counsel_danger       = VALUES(counsel_danger),
+    counsel_nutrition    = VALUES(counsel_nutrition),
+    counsel_infant_feed  = VALUES(counsel_infant_feed),
+    counsel_fp           = VALUES(counsel_fp),
+    remarks              = VALUES(remarks),
+    date_created         = VALUES(date_created),
+    date_last_modified   = VALUES(date_last_modified),
+    voided               = VALUES(voided)');
   PREPARE st FROM @s; EXECUTE st;
   SET rows_affected = ROW_COUNT();
   DEALLOCATE PREPARE st;
