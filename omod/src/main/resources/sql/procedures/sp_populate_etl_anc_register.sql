@@ -55,6 +55,14 @@ BEGIN
   SELECT "Processing ANC register", CONCAT("Time: ", NOW());
 
   SELECT concept_id INTO c_contact_num  FROM concept WHERE uuid = 'b9c0d1e2-f3a4-4b5c-6d78-e9f0a1b2c3d4' LIMIT 1;
+  -- Guard: c_contact_num is the anchor for all incremental detection and the
+  -- HAVING filter. If its UUID is absent from the dictionary every subsequent
+  -- step silently processes zero rows, so we fail fast here.
+  IF c_contact_num IS NULL THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'sp_populate_etl_anc_register: concept uuid b9c0d1e2-f3a4-4b5c-6d78-e9f0a1b2c3d4 (Contact/Visit Number) not found in concept table';
+  END IF;
+
   SELECT concept_id INTO c_visit_date   FROM concept WHERE uuid = '160753AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_ga_weeks     FROM concept WHERE uuid = '163166AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_ultrasound   FROM concept WHERE uuid = '166806AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
@@ -146,6 +154,10 @@ BEGIN
   -- contact number. The INSERT is wrapped in dynamic SQL only to template the
   -- ETL target schema; concept ids are inlined via CONCAT. Literal single
   -- quotes inside are doubled ('') for CONCAT.
+  -- INSERT ... SELECT wrapped in a derived table (new_row) so the ON DUPLICATE
+  -- KEY UPDATE clause can reference incoming values without VALUES(), which is
+  -- deprecated in MySQL 8.0.20+. The row alias syntax only works with INSERT
+  -- ... VALUES; for INSERT ... SELECT the equivalent is a derived-table alias.
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_anc_register (
     patient_id, contact_number, encounter_id, uuid,
     mother_name, mrn, age, kebele, woreda,
@@ -159,102 +171,108 @@ BEGIN
     counsel_danger, counsel_nutrition, counsel_ecd, counsel_infant_feed, counsel_fp,
     remarks, date_created, date_last_modified, voided
   )
-  SELECT
-    c.patient_id,
-    c.contact_number,
-    c.encounter_id,
-    e.uuid,
-    TRIM(CONCAT_WS('' '', pn.given_name, pn.middle_name, pn.family_name)) AS mother_name,
-    hid.identifier                                                        AS mrn,
-    TIMESTAMPDIFF(YEAR, p.birthdate, c.contact_date)                      AS age,
-    pa.address5                                                           AS kebele,
-    pa.address4                                                           AS woreda,
-    m.lnmp, m.edd,
-    c.contact_date, c.ga_weeks, c.ultrasound_within_24w,
-    c.syphilis_result, c.syphilis_treated, c.hepb_result,
-    NULL, NULL,                                  -- hepb_treatment(14), hepb_prophylaxis(15): no source
-    c.td_dose,
-    NULL,                                        -- ifa_tabs(17): no source
-    c.deworming, c.muac,
-    m.hiv_accepted, m.hiv_result,
-    NULL,                                        -- target_pop_cat(22): no source
-    m.hiv_posttest_counsel,
-    NULL, NULL,                                  -- linked_pmtct(24), known_pos_from_art(25): no source
-    m.partner_hiv_accepted,
-    NULL, NULL, NULL,                            -- partner_hiv_result(27), partner_target_pop(28), partner_linked_art(29): no source
-    m.counsel_danger, m.counsel_nutrition,
-    NULL,                                        -- counsel_ecd(32): no source
-    m.counsel_infant_feed, m.counsel_fp,
-    c.remarks,
-    e.date_created,
-    IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed),
-    0
-  FROM (
+  SELECT * FROM (
     SELECT
-      e.patient_id,
-      e.encounter_id,
-      MAX(IF(o.concept_id = ', c_contact_num,  ', o.value_numeric,        NULL)) AS contact_number,
-      MAX(IF(o.concept_id = ', c_visit_date,   ', DATE(o.value_datetime), NULL)) AS contact_date,
-      MAX(IF(o.concept_id = ', c_ga_weeks,     ', o.value_numeric,        NULL)) AS ga_weeks,
-      MAX(IF(o.concept_id = ', c_ultrasound,   ', cn.name,                NULL)) AS ultrasound_within_24w,
-      MAX(IF(o.concept_id = ', c_syph_result,  ', cn.name,                NULL)) AS syphilis_result,
-      MAX(IF(o.concept_id = ', c_syph_treated, ', cn.name,                NULL)) AS syphilis_treated,
-      MAX(IF(o.concept_id = ', c_hbsag,        ', cn.name,                NULL)) AS hepb_result,
-      MAX(IF(o.concept_id = ', c_td,           ', cn.name,                NULL)) AS td_dose,
-      MAX(IF(o.concept_id = ', c_deworming,    ', cn.name,                NULL)) AS deworming,
-      MAX(IF(o.concept_id = ', c_muac,         ', o.value_numeric,        NULL)) AS muac,
-      TRIM(CONCAT_WS('' '',
-        MAX(IF(o.concept_id = ', c_next_appt,    ', fn_gc_to_ec_date(DATE(o.value_datetime)), NULL)),
-        MAX(IF(o.concept_id = ', c_action_taken, ', o.value_text, NULL))
-      )) AS remarks
-    FROM encounter e
-    INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
-    LEFT JOIN concept_name cn ON cn.concept_id = o.value_coded AND cn.voided = 0 AND cn.locale = ''en'' AND cn.concept_name_type = ''FULLY_SPECIFIED''
-    WHERE e.voided = 0
-      AND e.patient_id IN (SELECT patient_id FROM _anc_affected_patients)
-    GROUP BY e.patient_id, e.encounter_id
-    HAVING contact_number IS NOT NULL
-  ) c
-  INNER JOIN encounter e ON e.encounter_id = c.encounter_id
-  LEFT JOIN _anc_mother m  ON m.patient_id = c.patient_id
-  INNER JOIN person p      ON p.person_id = c.patient_id AND p.voided = 0
-  LEFT JOIN person_name pn ON pn.person_id = c.patient_id AND pn.voided = 0 AND pn.preferred = 1
-  LEFT JOIN patient_identifier hid
-    ON hid.patient_id = c.patient_id AND hid.voided = 0
-    AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
-  LEFT JOIN person_address pa
-    ON pa.person_id = c.patient_id AND pa.voided = 0 AND pa.preferred = 1
+      c.patient_id,
+      c.contact_number,
+      c.encounter_id,
+      e.uuid,
+      TRIM(CONCAT_WS('' '', pn.given_name, pn.middle_name, pn.family_name)) AS mother_name,
+      hid.identifier                                                        AS mrn,
+      TIMESTAMPDIFF(YEAR, p.birthdate, c.contact_date)                      AS age,
+      pa.address5                                                           AS kebele,
+      pa.address4                                                           AS woreda,
+      m.lnmp, m.edd,
+      c.contact_date, c.ga_weeks, c.ultrasound_within_24w,
+      c.syphilis_result, c.syphilis_treated, c.hepb_result,
+      NULL AS hepb_treatment,                      -- col 14: no source
+      NULL AS hepb_prophylaxis,                    -- col 15: no source
+      c.td_dose,
+      NULL AS ifa_tabs,                            -- col 17: no source
+      c.deworming, c.muac,
+      m.hiv_accepted, m.hiv_result,
+      NULL AS target_pop_cat,                      -- col 22: no source
+      m.hiv_posttest_counsel,
+      NULL AS linked_pmtct,                        -- col 24: no source
+      NULL AS known_pos_from_art,                  -- col 25: no source
+      m.partner_hiv_accepted,
+      NULL AS partner_hiv_result,                  -- col 27: no source
+      NULL AS partner_target_pop,                  -- col 28: no source
+      NULL AS partner_linked_art,                  -- col 29: no source
+      m.counsel_danger, m.counsel_nutrition,
+      NULL AS counsel_ecd,                         -- col 32: no source
+      m.counsel_infant_feed, m.counsel_fp,
+      c.remarks,
+      e.date_created,
+      IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed) AS date_last_modified,
+      0 AS voided
+    FROM (
+      SELECT
+        e.patient_id,
+        e.encounter_id,
+        CAST(MAX(IF(o.concept_id = ', c_contact_num,  ', o.value_numeric, NULL)) AS UNSIGNED) AS contact_number,
+        MAX(IF(o.concept_id = ', c_visit_date,   ', DATE(o.value_datetime), NULL)) AS contact_date,
+        MAX(IF(o.concept_id = ', c_ga_weeks,     ', o.value_numeric,        NULL)) AS ga_weeks,
+        MAX(IF(o.concept_id = ', c_ultrasound,   ', cn.name,                NULL)) AS ultrasound_within_24w,
+        MAX(IF(o.concept_id = ', c_syph_result,  ', cn.name,                NULL)) AS syphilis_result,
+        MAX(IF(o.concept_id = ', c_syph_treated, ', cn.name,                NULL)) AS syphilis_treated,
+        MAX(IF(o.concept_id = ', c_hbsag,        ', cn.name,                NULL)) AS hepb_result,
+        MAX(IF(o.concept_id = ', c_td,           ', cn.name,                NULL)) AS td_dose,
+        MAX(IF(o.concept_id = ', c_deworming,    ', cn.name,                NULL)) AS deworming,
+        MAX(IF(o.concept_id = ', c_muac,         ', o.value_numeric,        NULL)) AS muac,
+        TRIM(CONCAT_WS('' '',
+          MAX(IF(o.concept_id = ', c_next_appt,    ', fn_gc_to_ec_date(DATE(o.value_datetime)), NULL)),
+          MAX(IF(o.concept_id = ', c_action_taken, ', o.value_text, NULL))
+        )) AS remarks
+      FROM encounter e
+      INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
+      LEFT JOIN concept_name cn ON cn.concept_id = o.value_coded AND cn.voided = 0 AND cn.locale = ''en'' AND cn.concept_name_type = ''FULLY_SPECIFIED''
+      WHERE e.voided = 0
+        AND e.patient_id IN (SELECT patient_id FROM _anc_affected_patients)
+      GROUP BY e.patient_id, e.encounter_id
+      HAVING contact_number IS NOT NULL
+    ) c
+    INNER JOIN encounter e ON e.encounter_id = c.encounter_id
+    LEFT JOIN _anc_mother m  ON m.patient_id = c.patient_id
+    INNER JOIN person p      ON p.person_id = c.patient_id AND p.voided = 0
+    LEFT JOIN person_name pn ON pn.person_id = c.patient_id AND pn.voided = 0 AND pn.preferred = 1
+    LEFT JOIN patient_identifier hid
+      ON hid.patient_id = c.patient_id AND hid.voided = 0
+      AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
+    LEFT JOIN person_address pa
+      ON pa.person_id = c.patient_id AND pa.voided = 0 AND pa.preferred = 1
+  ) AS new_row
   ON DUPLICATE KEY UPDATE
-    encounter_id         = VALUES(encounter_id),
-    uuid                 = VALUES(uuid),
-    mother_name          = VALUES(mother_name),
-    mrn                  = VALUES(mrn),
-    age                  = VALUES(age),
-    kebele               = VALUES(kebele),
-    woreda               = VALUES(woreda),
-    lnmp                 = VALUES(lnmp),
-    edd                  = VALUES(edd),
-    contact_date         = VALUES(contact_date),
-    ga_weeks             = VALUES(ga_weeks),
-    ultrasound_within_24w= VALUES(ultrasound_within_24w),
-    syphilis_result      = VALUES(syphilis_result),
-    syphilis_treated     = VALUES(syphilis_treated),
-    hepb_result          = VALUES(hepb_result),
-    td_dose              = VALUES(td_dose),
-    deworming            = VALUES(deworming),
-    muac                 = VALUES(muac),
-    hiv_accepted         = VALUES(hiv_accepted),
-    hiv_result           = VALUES(hiv_result),
-    hiv_posttest_counsel = VALUES(hiv_posttest_counsel),
-    partner_hiv_accepted = VALUES(partner_hiv_accepted),
-    counsel_danger       = VALUES(counsel_danger),
-    counsel_nutrition    = VALUES(counsel_nutrition),
-    counsel_infant_feed  = VALUES(counsel_infant_feed),
-    counsel_fp           = VALUES(counsel_fp),
-    remarks              = VALUES(remarks),
-    date_created         = VALUES(date_created),
-    date_last_modified   = VALUES(date_last_modified),
-    voided               = VALUES(voided)');
+    encounter_id         = new_row.encounter_id,
+    uuid                 = new_row.uuid,
+    mother_name          = new_row.mother_name,
+    mrn                  = new_row.mrn,
+    age                  = new_row.age,
+    kebele               = new_row.kebele,
+    woreda               = new_row.woreda,
+    lnmp                 = new_row.lnmp,
+    edd                  = new_row.edd,
+    contact_date         = new_row.contact_date,
+    ga_weeks             = new_row.ga_weeks,
+    ultrasound_within_24w= new_row.ultrasound_within_24w,
+    syphilis_result      = new_row.syphilis_result,
+    syphilis_treated     = new_row.syphilis_treated,
+    hepb_result          = new_row.hepb_result,
+    td_dose              = new_row.td_dose,
+    deworming            = new_row.deworming,
+    muac                 = new_row.muac,
+    hiv_accepted         = new_row.hiv_accepted,
+    hiv_result           = new_row.hiv_result,
+    hiv_posttest_counsel = new_row.hiv_posttest_counsel,
+    partner_hiv_accepted = new_row.partner_hiv_accepted,
+    counsel_danger       = new_row.counsel_danger,
+    counsel_nutrition    = new_row.counsel_nutrition,
+    counsel_infant_feed  = new_row.counsel_infant_feed,
+    counsel_fp           = new_row.counsel_fp,
+    remarks              = new_row.remarks,
+    date_created         = new_row.date_created,
+    date_last_modified   = new_row.date_last_modified,
+    voided               = new_row.voided');
   PREPARE st FROM @s; EXECUTE st;
   SET rows_affected = ROW_COUNT();
   DEALLOCATE PREPARE st;
