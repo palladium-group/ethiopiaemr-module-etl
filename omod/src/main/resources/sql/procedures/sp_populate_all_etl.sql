@@ -17,6 +17,7 @@ BEGIN
   SELECT CONCAT("ETL sync starting, last_sync=", IFNULL(v_last_sync, 'FULL LOAD')), CONCAT("Time: ", NOW());
 
   CALL sp_populate_etl_immunization_register(v_last_sync);
+  CALL sp_populate_etl_anc_register(v_last_sync);
 
   SELECT "ETL sync complete", CONCAT("Time: ", NOW());
 END
