@@ -26,7 +26,10 @@ BEGIN
   DECLARE rows_affected INT DEFAULT 0;
   DECLARE etl_db VARCHAR(64);
   -- concept ids resolved from form uuids
-  DECLARE c_contact_num   INT;  -- Contact/Visit Number (per-contact discriminator)
+  DECLARE c_contact_num   INT;  -- Contact/Visit Number (per-contact discriminator).
+                                -- Stored as a CODED answer ("Visit number 1".."Visit number 8 or more"),
+                                -- NOT value_numeric; the trailing integer of the answer name is
+                                -- parsed out below to yield the 1..8 contact number.
   DECLARE c_visit_date    INT;  -- Date of Visit            160753
   DECLARE c_ga_weeks      INT;  -- Gestational Age (Wks)    163166
   DECLARE c_ultrasound    INT;  -- Is Ultrasound Done?      166806
@@ -101,7 +104,8 @@ BEGIN
          OR e.date_changed  >= last_sync
          OR e.date_voided   >= last_sync
          OR o.date_created  >= last_sync
-         OR o.date_changed  >= last_sync
+         -- obs has no date_changed column (obs are immutable: an edit voids the
+         -- old row and inserts a new one), so date_created + date_voided suffice.
          OR o.date_voided   >= last_sync);
 
   -- Remove existing rows for affected patients so the rebuild below is full
@@ -210,7 +214,7 @@ BEGIN
       SELECT
         e.patient_id,
         e.encounter_id,
-        CAST(MAX(IF(o.concept_id = ', c_contact_num,  ', o.value_numeric, NULL)) AS UNSIGNED) AS contact_number,
+        CAST(MAX(IF(o.concept_id = ', c_contact_num,  ', REGEXP_SUBSTR(cn.name, ''[0-9]+''), NULL)) AS UNSIGNED) AS contact_number,
         MAX(IF(o.concept_id = ', c_visit_date,   ', DATE(o.value_datetime), NULL)) AS contact_date,
         MAX(IF(o.concept_id = ', c_ga_weeks,     ', o.value_numeric,        NULL)) AS ga_weeks,
         MAX(IF(o.concept_id = ', c_ultrasound,   ', cn.name,                NULL)) AS ultrasound_within_24w,
