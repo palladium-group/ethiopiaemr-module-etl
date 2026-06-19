@@ -18,6 +18,7 @@ BEGIN
 
   CALL sp_populate_etl_immunization_register(v_last_sync);
   CALL sp_populate_etl_anc_register(v_last_sync);
+  CALL sp_populate_etl_abortion_care_register(v_last_sync);
 
   SELECT "ETL sync complete", CONCAT("Time: ", NOW());
 END
