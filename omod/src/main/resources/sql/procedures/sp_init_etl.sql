@@ -32,7 +32,7 @@ BEGIN
 
   -- 1. Create the per-tenant ETL schema --------------------------------
   SET @s = CONCAT('CREATE DATABASE IF NOT EXISTS `', etl_db,
-                  '` DEFAULT CHARACTER SET utf8 COLLATE utf8_unicode_ci');
+                  '` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   -- 2. etl_sync_log ----------------------------------------------------
@@ -220,7 +220,8 @@ BEGIN
     'date_last_modified    DATETIME,',
     'voided                INT(11),',
     'INDEX(visit_date),',
-    'INDEX(patient_id))');
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SET FOREIGN_KEY_CHECKS = 1;
