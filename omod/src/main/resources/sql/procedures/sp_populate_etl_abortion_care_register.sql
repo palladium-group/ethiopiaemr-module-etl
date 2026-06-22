@@ -13,6 +13,12 @@ BEGIN
   -- Concepts are resolved from uuid -> concept_id at runtime to avoid
   -- hardcoding numeric ids that may differ per tenant dictionary.
   --
+  -- Affected-encounter detection is scoped to encounter.form_id of the CAC form
+  -- so a shared concept reused on another form cannot leak non-CAC encounters
+  -- into the register. mrn and provider_name are pulled via single-row
+  -- correlated subqueries (ORDER BY ... LIMIT 1) so multiple identifiers or
+  -- encounter providers cannot multiply the row.
+  --
   -- Several paper columns map to a SINGLE coded obs whose answer drives a row
   -- of tick columns (Type of uterine evacuation -> MVA/E&C/MA/D&E/Other;
   -- Managed as -> Outpatient/Inpatient). For those we compare the coded answer
@@ -24,6 +30,7 @@ BEGIN
   DECLARE start_time BIGINT;
   DECLARE rows_affected INT DEFAULT 0;
   DECLARE etl_db VARCHAR(64);
+  DECLARE c_form           INT;  -- Comprehensive Abortion Care form 68bd7f46-…
   -- form obs concepts (resolved from uuids)
   DECLARE c_ga             INT;  -- Gestational Age            163166
   DECLARE c_gravida        INT;  -- Gravida                    5624
@@ -65,6 +72,8 @@ BEGIN
   SET start_time = UNIX_TIMESTAMP(NOW(3)) * 1000;
   SELECT "Processing abortion care register", CONCAT("Time: ", NOW());
 
+  SELECT form_id INTO c_form FROM form WHERE uuid = '68bd7f46-177c-44b3-a6fa-0ef05b32d89b' LIMIT 1;
+
   SELECT concept_id INTO c_ga            FROM concept WHERE uuid = '163166AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_gravida       FROM concept WHERE uuid = '5624AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_para          FROM concept WHERE uuid = '1053AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
@@ -98,6 +107,15 @@ BEGIN
   IF c_evacuation IS NULL THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'sp_populate_etl_abortion_care_register: concept uuid 38e93ecf-2867-487a-8778-b0429fce9d17 (Type of Evacuation) not found in concept table';
+  END IF;
+
+  -- Guard: the register is scoped to the Comprehensive Abortion Care form so a
+  -- shared concept (e.g. Type of Evacuation) reused on another form/encounter
+  -- type cannot leak non-CAC encounters into the register. If the form is not
+  -- installed, fail fast rather than silently building from every encounter.
+  IF c_form IS NULL THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'sp_populate_etl_abortion_care_register: form uuid 68bd7f46-177c-44b3-a6fa-0ef05b32d89b (Comprehensive Abortion Care) not found in form table';
   END IF;
 
   SELECT concept_id INTO a_evac_mva    FROM concept WHERE uuid = '159728AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
@@ -158,7 +176,8 @@ BEGIN
   SELECT DISTINCT e.encounter_id
   FROM encounter e
   INNER JOIN obs o ON o.encounter_id = e.encounter_id
-  WHERE o.concept_id = c_evacuation
+  WHERE e.form_id = c_form
+    AND o.concept_id = c_evacuation
     AND (last_sync IS NULL
          OR e.date_created  >= last_sync
          OR e.date_changed  >= last_sync
@@ -192,7 +211,11 @@ BEGIN
       c.patient_id,
       e.uuid,
       DATE(e.encounter_datetime)                                      AS visit_date,
-      hid.identifier                                                  AS mrn,
+      (SELECT hid.identifier FROM patient_identifier hid
+         WHERE hid.patient_id = c.patient_id AND hid.voided = 0
+           AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
+         ORDER BY hid.preferred DESC, hid.patient_identifier_id
+         LIMIT 1)                                                     AS mrn,
       TIMESTAMPDIFF(YEAR, p.birthdate, DATE(e.encounter_datetime))    AS age,
       c.gestational_age,
       c.gravida,
@@ -209,7 +232,13 @@ BEGIN
       c.hiv_linked_art,
       TRIM(CONCAT_WS('' '', c.complication, c.compl_specify))         AS complications,
       c.died AS death, c.other_treatment, c.other_service_code, c.remark AS remarks,
-      TRIM(CONCAT_WS('' '', prov_pn.given_name, prov_pn.family_name)) AS provider_name,
+      (SELECT TRIM(CONCAT_WS('' '', prov_pn.given_name, prov_pn.family_name))
+         FROM encounter_provider ep
+         INNER JOIN provider prov ON prov.provider_id = ep.provider_id
+         LEFT JOIN person_name prov_pn ON prov_pn.person_id = prov.person_id AND prov_pn.voided = 0 AND prov_pn.preferred = 1
+         WHERE ep.encounter_id = c.encounter_id AND ep.voided = 0
+         ORDER BY ep.encounter_provider_id
+         LIMIT 1)                                                     AS provider_name,
       e.date_created,
       IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed) AS date_last_modified,
       0 AS voided
@@ -257,12 +286,6 @@ BEGIN
     ) c
     INNER JOIN encounter e ON e.encounter_id = c.encounter_id
     INNER JOIN person p    ON p.person_id = c.patient_id AND p.voided = 0
-    LEFT JOIN patient_identifier hid
-      ON hid.patient_id = c.patient_id AND hid.voided = 0
-      AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
-    LEFT JOIN encounter_provider ep ON ep.encounter_id = c.encounter_id AND ep.voided = 0
-    LEFT JOIN provider prov ON prov.provider_id = ep.provider_id
-    LEFT JOIN person_name prov_pn ON prov_pn.person_id = prov.person_id AND prov_pn.voided = 0 AND prov_pn.preferred = 1
   ) AS new_row
   ON DUPLICATE KEY UPDATE
     patient_id           = new_row.patient_id,
