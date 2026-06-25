@@ -55,6 +55,14 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20250623-0007-delivery" author="palladium" runOnChange="true">
+        <comment>Install sp_populate_etl_delivery_register (incremental, row-per-delivery-encounter)</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_delivery_register</sql>
+        <sqlFile path="sql/procedures/sp_populate_etl_delivery_register.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250522-0002-all-etl" author="palladium" runOnChange="true">
         <comment>Install sp_populate_all_etl master procedure (reads last_sync from log)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_all_etl</sql>
