@@ -28,6 +28,8 @@ BEGIN
   --   * each complication  -> present tick; "Referred" if its answer = Referred
   --   * Sex                -> M / F
   --   * Essential NB Care  -> Vit K / TTC ticks, HBV contributes to vaccinated code
+  --   * vaccinated_at_birth -> comma list of birth vaccines given (1=BCG date,
+  --     2=bOPV/Polio-0 date, 3=HBV from Essential NB Care)
   --
   -- Paper columns 7,11,12,15,16,17,18,19,30,31,34,37,39,40,41,45,46,47,48,49,50,
   -- 51,52,53,54,55,56,57,58,59,60,61,62,63,64 have no clean source field on the
@@ -47,6 +49,8 @@ BEGIN
   DECLARE c_sex            INT;  -- Sex                       3071a2b3-…
   DECLARE c_weight         INT;  -- Birth Weight (g)          30415263-…
   DECLARE c_enc            INT;  -- Essential Newborn Care    4182b3c4-…-cd08
+  DECLARE c_bcg_date       INT;  -- BCG Date                  4182b3c4-…-cde7
+  DECLARE c_polio0_date    INT;  -- Polio 0 Date              b7e8f901-…
   DECLARE c_eclampsia      INT;  -- Eclampsia                 3f437d5c-…
   DECLARE c_aph            INT;  -- APH                       1ca5692c-…
   DECLARE c_pph            INT;  -- PPH                       0d2bd8e5-…
@@ -99,6 +103,8 @@ BEGIN
   SELECT concept_id INTO c_sex           FROM concept WHERE uuid = '3071a2b3-0415-2345-6789-012345abcd07' LIMIT 1;
   SELECT concept_id INTO c_weight        FROM concept WHERE uuid = '30415263-4758-6789-0123-456789345678' LIMIT 1;
   SELECT concept_id INTO c_enc           FROM concept WHERE uuid = '4182b3c4-1526-3456-7890-123456abcd08' LIMIT 1;
+  SELECT concept_id INTO c_bcg_date      FROM concept WHERE uuid = '4182b3c4-1526-3456-7890-123456abcde7' LIMIT 1;
+  SELECT concept_id INTO c_polio0_date   FROM concept WHERE uuid = 'b7e8f901-2134-463e-5a0f-234567890cde' LIMIT 1;
   SELECT concept_id INTO c_eclampsia     FROM concept WHERE uuid = '3f437d5c-897d-4d2d-a444-02fc4bf4f50b' LIMIT 1;
   SELECT concept_id INTO c_aph           FROM concept WHERE uuid = '1ca5692c-7375-4ed4-bf17-9456f3f03def' LIMIT 1;
   SELECT concept_id INTO c_pph           FROM concept WHERE uuid = '0d2bd8e5-37bf-4889-945f-29df444c1904' LIMIT 1;
@@ -165,6 +171,8 @@ BEGIN
   SET c_sex           = IFNULL(c_sex, -1);
   SET c_weight        = IFNULL(c_weight, -1);
   SET c_enc           = IFNULL(c_enc, -1);
+  SET c_bcg_date      = IFNULL(c_bcg_date, -1);
+  SET c_polio0_date   = IFNULL(c_polio0_date, -1);
   SET c_eclampsia     = IFNULL(c_eclampsia, -1);
   SET c_aph           = IFNULL(c_aph, -1);
   SET c_pph           = IFNULL(c_pph, -1);
@@ -301,7 +309,11 @@ BEGIN
             IF(o.concept_id = ', c_outcome, ' AND o.value_coded = ', a_macer_still, ', ''2'', NULL))) AS still_birth,
         MAX(IF(o.concept_id = ', c_enc, ' AND o.value_coded = ', a_vitk, ', _utf8mb4 0xE2889A, NULL)) AS vitamin_k,
         MAX(IF(o.concept_id = ', c_enc, ' AND o.value_coded = ', a_ttc,  ', _utf8mb4 0xE2889A, NULL)) AS ttc_eye,
-        MAX(IF(o.concept_id = ', c_enc, ' AND o.value_coded = ', a_hbv,  ', ''3'', NULL)) AS vaccinated_at_birth,
+        NULLIF(TRIM(BOTH '','' FROM CONCAT_WS('','',
+          MAX(IF(o.concept_id = ', c_bcg_date,    ' AND o.value_datetime IS NOT NULL, ''1'', NULL)),
+          MAX(IF(o.concept_id = ', c_polio0_date, ' AND o.value_datetime IS NOT NULL, ''2'', NULL)),
+          MAX(IF(o.concept_id = ', c_enc, ' AND o.value_coded = ', a_hbv, ', ''3'', NULL))
+        )), '''') AS vaccinated_at_birth,
         MAX(IF(o.concept_id = ', c_hiv_accepted, ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS hiv_accepted,
         MAX(IF(o.concept_id = ', c_hiv_result, ' AND o.value_coded = ', a_pos, ', ''P'',
             IF(o.concept_id = ', c_hiv_result, ' AND o.value_coded = ', a_neg, ', ''N'', NULL))) AS hiv_result,
