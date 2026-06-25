@@ -224,5 +224,115 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 6. etl_delivery_register (full current shape) ----------------------
+  --    Row-per-delivery-encounter (one Delivery Summary visit = one row).
+  --    Source form: "Delivery Summary" (uuid
+  --    1d1c5df2-de55-11eb-ba80-0242ac130004).
+  --    Several paper "Mode of delivery" / "Maternal status" / "Obstetric
+  --    complication" / "Newborn outcome" / "Vaccinated at birth" columns map to
+  --    a SINGLE coded obs whose answer drives a row of tick columns.
+  --    Paper columns that have no clean source field on the current Delivery
+  --    Summary form are intentionally always NULL (declared so the report SQL
+  --    can reference them): partograph_used (7), episiotomy (11), other_mode (12),
+  --    maternal_stable (15), maternal_unstable_ref (16), maternal_died (17),
+  --    maternal_death_cause (18), preeclampsia (19), live_birth_died (30),
+  --    newborn_mrn (31), chlorhexidine (34), hiv_retesting (37),
+  --    known_hiv_pos (39), target_pop (40), linked_pmtct (41),
+  --    partner_hiv_accepted (45), partner_hiv_result (46), partner_linked_art (47),
+  --    partner_target_pop (48), new_acceptor (49), repeat_acceptor (50),
+  --    ippfp_method (51), nb_prematurity (52), nb_sepsis (53), nb_resp_distress (54),
+  --    nb_low_birth_weight (55), nb_congenital (56), nb_other_problem (57),
+  --    breastfeeding_time (58), oxygen_resuscitated (59), resuscitated_survived (60),
+  --    newborn_died (61), age_at_death (62), newborn_death_cause (63),
+  --    birth_notification (64).
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_delivery_register (',
+    'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'uuid                  CHAR(38),',
+    -- identification
+    'mrn                   VARCHAR(50)  DEFAULT NULL,',          -- (2)
+    'mother_name           VARCHAR(255) DEFAULT NULL,',          -- (3)
+    'age                   INT(11)      DEFAULT NULL,',          -- (4)
+    'kebele                VARCHAR(255) DEFAULT NULL,',          -- (5)
+    -- labor & mode of delivery
+    'delivery_datetime     DATETIME     DEFAULT NULL,',          -- (6)
+    'partograph_used       VARCHAR(10)  DEFAULT NULL,',          -- (7)  always NULL
+    'svd                   VARCHAR(10)  DEFAULT NULL,',          -- (8)
+    'caesarean             VARCHAR(10)  DEFAULT NULL,',          -- (9)
+    'forceps_vacuum        VARCHAR(10)  DEFAULT NULL,',          -- (10)
+    'episiotomy            VARCHAR(10)  DEFAULT NULL,',          -- (11) always NULL
+    'other_mode            VARCHAR(10)  DEFAULT NULL,',          -- (12) always NULL
+    -- active management of 3rd stage labour
+    'uterotonic_code       VARCHAR(20)  DEFAULT NULL,',          -- (13)
+    'cct                   VARCHAR(10)  DEFAULT NULL,',          -- (14)
+    -- maternal status
+    'maternal_stable       VARCHAR(10)  DEFAULT NULL,',          -- (15) always NULL
+    'maternal_unstable_ref VARCHAR(10)  DEFAULT NULL,',          -- (16) always NULL
+    'maternal_died         VARCHAR(10)  DEFAULT NULL,',          -- (17) always NULL
+    'maternal_death_cause  VARCHAR(20)  DEFAULT NULL,',          -- (18) always NULL
+    -- obstetric complications
+    'preeclampsia          VARCHAR(10)  DEFAULT NULL,',          -- (19) always NULL
+    'eclampsia             VARCHAR(10)  DEFAULT NULL,',          -- (20)
+    'aph                   VARCHAR(10)  DEFAULT NULL,',          -- (21)
+    'pph                   VARCHAR(10)  DEFAULT NULL,',          -- (22)
+    'other_obstetric       VARCHAR(10)  DEFAULT NULL,',          -- (23)
+    'referred              VARCHAR(10)  DEFAULT NULL,',          -- (24)
+    -- newborn birth outcome
+    'alive                 VARCHAR(10)  DEFAULT NULL,',          -- (25)
+    'apgar_1_5             VARCHAR(20)  DEFAULT NULL,',          -- (26)
+    'sex                   VARCHAR(10)  DEFAULT NULL,',          -- (27)
+    'weight_grams          INT(11)      DEFAULT NULL,',          -- (28)
+    'still_birth           VARCHAR(20)  DEFAULT NULL,',          -- (29)
+    'live_birth_died       VARCHAR(10)  DEFAULT NULL,',          -- (30) always NULL
+    -- preventive: newborn
+    'newborn_mrn           VARCHAR(50)  DEFAULT NULL,',          -- (31) always NULL
+    'vitamin_k             VARCHAR(10)  DEFAULT NULL,',          -- (32)
+    'ttc_eye               VARCHAR(10)  DEFAULT NULL,',          -- (33)
+    'chlorhexidine         VARCHAR(10)  DEFAULT NULL,',          -- (34) always NULL
+    'vaccinated_at_birth   VARCHAR(20)  DEFAULT NULL,',          -- (35)
+    -- preventive: maternal HIV
+    'hiv_accepted          VARCHAR(10)  DEFAULT NULL,',          -- (36)
+    'hiv_retesting         VARCHAR(10)  DEFAULT NULL,',          -- (37) always NULL
+    'hiv_result            VARCHAR(20)  DEFAULT NULL,',          -- (38)
+    'known_hiv_pos         VARCHAR(10)  DEFAULT NULL,',          -- (39) always NULL
+    'target_pop            VARCHAR(50)  DEFAULT NULL,',          -- (40) always NULL
+    'linked_pmtct          VARCHAR(20)  DEFAULT NULL,',          -- (41) always NULL
+    'feeding_counseled     VARCHAR(20)  DEFAULT NULL,',          -- (42)
+    'mother_art_regimen    VARCHAR(255) DEFAULT NULL,',          -- (43)
+    'newborn_arv           VARCHAR(255) DEFAULT NULL,',          -- (44)
+    -- partner HIV testing
+    'partner_hiv_accepted  VARCHAR(10)  DEFAULT NULL,',          -- (45) always NULL
+    'partner_hiv_result    VARCHAR(20)  DEFAULT NULL,',          -- (46) always NULL
+    'partner_linked_art    VARCHAR(10)  DEFAULT NULL,',          -- (47) always NULL
+    'partner_target_pop    VARCHAR(50)  DEFAULT NULL,',          -- (48) always NULL
+    -- IPPFP
+    'new_acceptor          VARCHAR(10)  DEFAULT NULL,',          -- (49) always NULL
+    'repeat_acceptor       VARCHAR(10)  DEFAULT NULL,',          -- (50) always NULL
+    'ippfp_method          VARCHAR(50)  DEFAULT NULL,',          -- (51) always NULL
+    -- newborn problems
+    'nb_prematurity        VARCHAR(10)  DEFAULT NULL,',          -- (52) always NULL
+    'nb_sepsis             VARCHAR(10)  DEFAULT NULL,',          -- (53) always NULL
+    'nb_resp_distress      VARCHAR(10)  DEFAULT NULL,',          -- (54) always NULL
+    'nb_low_birth_weight   VARCHAR(10)  DEFAULT NULL,',          -- (55) always NULL
+    'nb_congenital         VARCHAR(10)  DEFAULT NULL,',          -- (56) always NULL
+    'nb_other_problem      VARCHAR(255) DEFAULT NULL,',          -- (57) always NULL
+    'breastfeeding_time    VARCHAR(20)  DEFAULT NULL,',          -- (58) always NULL
+    -- newborn treatment & outcome
+    'oxygen_resuscitated   VARCHAR(10)  DEFAULT NULL,',          -- (59) always NULL
+    'resuscitated_survived VARCHAR(10)  DEFAULT NULL,',          -- (60) always NULL
+    'newborn_died          VARCHAR(10)  DEFAULT NULL,',          -- (61) always NULL
+    'age_at_death          VARCHAR(50)  DEFAULT NULL,',          -- (62) always NULL
+    'newborn_death_cause   VARCHAR(20)  DEFAULT NULL,',          -- (63) always NULL
+    'birth_notification    VARCHAR(10)  DEFAULT NULL,',          -- (64) always NULL
+    'managed_by            VARCHAR(255) DEFAULT NULL,',          -- (65)
+    'remark                VARCHAR(255) DEFAULT NULL,',          -- (66)
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(delivery_datetime),',
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
