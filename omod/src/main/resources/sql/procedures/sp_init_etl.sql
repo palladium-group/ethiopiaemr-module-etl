@@ -334,5 +334,50 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 7. etl_family_planning_register (full current shape) ---------------
+  --    Row-per-FP-visit-encounter (one Family Planning Register visit =
+  --    one encounter = one row). Source form: "Family Planning Register"
+  --    (uuid 70577a57-5ec5-48b5-b15c-8d580fd6181d).
+  --    Identification columns (mrn, client_name, age, sex) come from the
+  --    patient/demographics. New/Repeat acceptor derive from the single
+  --    coded "User Type" obs (New -> col 7 tick, Existing -> col 8 tick).
+  --    Every paper column has a source field on the current form, so none
+  --    are intentionally NULL here.
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_family_planning_register (',
+    'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'uuid                  CHAR(38),',
+    -- identification
+    'mrn                   VARCHAR(50)  DEFAULT NULL,',          -- (2)
+    'client_name           VARCHAR(255) DEFAULT NULL,',          -- (3)
+    'age                   INT(11)      DEFAULT NULL,',          -- (4)
+    'sex                   VARCHAR(10)  DEFAULT NULL,',          -- (5)
+    -- registration
+    'reg_date              DATE         DEFAULT NULL,',          -- (6)
+    'new_acceptor          VARCHAR(10)  DEFAULT NULL,',          -- (7)
+    'repeat_acceptor       VARCHAR(10)  DEFAULT NULL,',          -- (8)
+    -- HIV testing & counseling
+    'hiv_test_offered      VARCHAR(10)  DEFAULT NULL,',          -- (9)
+    'hiv_test_performed    VARCHAR(10)  DEFAULT NULL,',          -- (10)
+    'hiv_result            VARCHAR(10)  DEFAULT NULL,',          -- (11)
+    'hiv_counsel_offered   VARCHAR(10)  DEFAULT NULL,',          -- (12)
+    'hiv_pos_linked_art    VARCHAR(10)  DEFAULT NULL,',          -- (13)
+    'target_pop_cat        VARCHAR(10)  DEFAULT NULL,',          -- (14)
+    -- visit / clinical
+    'td_status_checked     VARCHAR(10)  DEFAULT NULL,',          -- (15)
+    'contraindication_iucd VARCHAR(10)  DEFAULT NULL,',          -- (16)
+    'visit_number          INT(11)      DEFAULT NULL,',          -- (17)
+    'visit_date            DATE         DEFAULT NULL,',          -- (18)
+    'contraceptive_code    VARCHAR(20)  DEFAULT NULL,',          -- (19)
+    'appointment_date      DATE         DEFAULT NULL,',          -- (20)
+    'remark                VARCHAR(500) DEFAULT NULL,',          -- (21)
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(visit_date),',
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END

@@ -24,6 +24,9 @@ BEGIN
   SET @s = CONCAT('DROP TABLE IF EXISTS `', etl_db, '`.etl_delivery_register');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  SET @s = CONCAT('DROP TABLE IF EXISTS `', etl_db, '`.etl_family_planning_register');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   -- Recreate schema + tables (idempotent; creates them if dropped/missing).
   CALL sp_init_etl();
 
