@@ -28,9 +28,10 @@ BEGIN
   --   * Reason        -> a..e (col 11)
   --   * Target Pop.   -> single letter code A..I (col 17)
   --
-  -- Paper col 10 (LAFP method duration used in months) has NO field on the
-  -- current form, so duration_months is intentionally always NULL pending a
-  -- form fix (per the report gap analysis).
+  -- Paper col 10 (LAFP method duration used in months) is captured on the form
+  -- as one numeric field per method type (Implanon / Sino-implant / Jadelle /
+  -- IUD / Other LAFP). A removal records exactly one method, so duration_months
+  -- takes whichever of those numeric obs is present for the encounter.
   DECLARE start_time BIGINT;
   DECLARE rows_affected INT DEFAULT 0;
   DECLARE etl_db VARCHAR(64);
@@ -53,6 +54,12 @@ BEGIN
   DECLARE c_client_name   INT;  -- Name of client             1473
   DECLARE c_age           INT;  -- Age                        1532
   DECLARE c_remark        INT;  -- Remark                     165095
+  -- duration-used-in-months obs (one numeric field per method, paper col 10)
+  DECLARE c_dur_implanon  INT;  -- Implanon duration          6314253d-…
+  DECLARE c_dur_sino      INT;  -- Sino-implant duration      7425364e-…
+  DECLARE c_dur_jadelle   INT;  -- Jadelle duration           d2d5eaca-…
+  DECLARE c_dur_iud       INT;  -- IUD duration               5def6330-…
+  DECLARE c_dur_other     INT;  -- Other LAFP duration        8536475f-…
   -- generic answer concepts
   DECLARE a_yes           INT;  -- Yes                        1065
   DECLARE a_pos           INT;  -- Positive                   703
@@ -108,6 +115,11 @@ BEGIN
   SELECT concept_id INTO c_client_name   FROM concept WHERE uuid = '1473AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_age           FROM concept WHERE uuid = '1532AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_remark        FROM concept WHERE uuid = '165095AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_dur_implanon  FROM concept WHERE uuid = '6314253d-e758-6789-3012-456fabcdef01' LIMIT 1;
+  SELECT concept_id INTO c_dur_sino      FROM concept WHERE uuid = '7425364e-f869-789a-4123-567abcdef012' LIMIT 1;
+  SELECT concept_id INTO c_dur_jadelle   FROM concept WHERE uuid = 'd2d5eaca-8fa4-463f-94b4-7e0a487dfd3f' LIMIT 1;
+  SELECT concept_id INTO c_dur_iud       FROM concept WHERE uuid = '5def6330-0816-4efb-a9e3-131aa6020392' LIMIT 1;
+  SELECT concept_id INTO c_dur_other     FROM concept WHERE uuid = '8536475f-0970-890b-5234-678bcdef0123' LIMIT 1;
 
   -- Guard: the register is scoped to the LAFP Removal Register form so a shared
   -- concept reused on another form/encounter type cannot leak non-LAFP
@@ -165,6 +177,11 @@ BEGIN
   SET c_client_name   = IFNULL(c_client_name, -1);
   SET c_age           = IFNULL(c_age, -1);
   SET c_remark        = IFNULL(c_remark, -1);
+  SET c_dur_implanon  = IFNULL(c_dur_implanon, -1);
+  SET c_dur_sino      = IFNULL(c_dur_sino, -1);
+  SET c_dur_jadelle   = IFNULL(c_dur_jadelle, -1);
+  SET c_dur_iud       = IFNULL(c_dur_iud, -1);
+  SET c_dur_other     = IFNULL(c_dur_other, -1);
   SET a_yes           = IFNULL(a_yes, -1);
   SET a_pos           = IFNULL(a_pos, -1);
   SET a_neg           = IFNULL(a_neg, -1);
@@ -243,7 +260,7 @@ BEGIN
       COALESCE(c.age_obs,
         TIMESTAMPDIFF(YEAR, p.birthdate, DATE(IFNULL(c.removal_date, e.encounter_datetime)))) AS age,
       c.reg_date, c.insertion_date, c.lafp_type, c.lafp_place,
-      c.removal_date, NULL AS duration_months, c.removal_reason,
+      c.removal_date, c.duration_months, c.removal_reason,
       c.hiv_test_offered, c.hiv_test_performed, c.hiv_result, c.hiv_counsel_offered, c.hiv_pos_linked_art,
       c.target_pop_cat, c.post_removal_contra, c.remark,
       e.date_created,
@@ -277,6 +294,8 @@ BEGIN
               ELSE NULL END
           ELSE NULL END) AS lafp_place,
         MAX(IF(o.concept_id = ', c_removal_date, ', DATE(o.value_datetime), NULL)) AS removal_date,
+        MAX(IF(o.concept_id IN (', c_dur_implanon, ',', c_dur_sino, ',', c_dur_jadelle, ',', c_dur_iud, ',', c_dur_other, '),
+               FLOOR(o.value_numeric), NULL)) AS duration_months,
         MAX(
           CASE WHEN o.concept_id = ', c_reason, ' THEN
             CASE o.value_coded
