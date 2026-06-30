@@ -379,5 +379,47 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 8. etl_lafp_removal_register (full current shape) ------------------
+  --    Row-per-LAFP-removal-encounter (one Long Acting Family Planning
+  --    Removal Register visit = one encounter = one row). Source form:
+  --    "Long Acting Family Planning Removal Register"
+  --    (uuid fa6b8584-5128-4871-8146-c819fd7188b2).
+  --    Identification columns (mrn, client_name, age) come from the obs/
+  --    patient demographics. duration_months (paper col 10) is taken from
+  --    whichever per-method numeric duration field is filled on the form.
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_lafp_removal_register (',
+    'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'uuid                  CHAR(38),',
+    -- identification
+    'mrn                   VARCHAR(50)  DEFAULT NULL,',          -- (2)
+    'client_name           VARCHAR(255) DEFAULT NULL,',          -- (3)
+    'age                   INT(11)      DEFAULT NULL,',          -- (4)
+    -- registration / LAFP
+    'reg_date              DATE         DEFAULT NULL,',          -- (5)
+    'insertion_date        DATE         DEFAULT NULL,',          -- (6)
+    'lafp_type             VARCHAR(20)  DEFAULT NULL,',          -- (7)
+    'lafp_place            VARCHAR(20)  DEFAULT NULL,',          -- (8)
+    -- removal
+    'removal_date          DATE         DEFAULT NULL,',          -- (9)
+    'duration_months       INT(11)      DEFAULT NULL,',          -- (10) per-method numeric obs
+    'removal_reason        VARCHAR(10)  DEFAULT NULL,',          -- (11)
+    -- HIV testing & counseling
+    'hiv_test_offered      VARCHAR(10)  DEFAULT NULL,',          -- (12)
+    'hiv_test_performed    VARCHAR(10)  DEFAULT NULL,',          -- (13)
+    'hiv_result            VARCHAR(10)  DEFAULT NULL,',          -- (14)
+    'hiv_counsel_offered   VARCHAR(10)  DEFAULT NULL,',          -- (15)
+    'hiv_pos_linked_art    VARCHAR(10)  DEFAULT NULL,',          -- (16)
+    'target_pop_cat        VARCHAR(10)  DEFAULT NULL,',          -- (17)
+    'post_removal_contra   VARCHAR(10)  DEFAULT NULL,',          -- (18)
+    'remark                VARCHAR(500) DEFAULT NULL,',          -- (19)
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(removal_date),',
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
