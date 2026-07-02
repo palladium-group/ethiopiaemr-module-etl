@@ -421,5 +421,36 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 9. etl_td_register (full current shape) ----------------------------
+  --    Row-per-woman Tetanus Diphtheria register. Source form: "TTI
+  --    Immunization" (uuid 097fbc8c-4443-4cb4-aa41-82d81c8467d0), which
+  --    records TT1..TT5 as obs groups each holding a shared "Date Given"
+  --    concept; the pivot distinguishes doses by the parent group concept.
+  --    The paper form splits the Td series into Pregnant vs Non-pregnant
+  --    columns but the form has no pregnancy split, so per the gap analysis
+  --    the TT1..TT5 dates feed the PREGNANT columns and the non-pregnant
+  --    columns (plus address, reg date and remarks) stay NULL in the report
+  --    SQL. visit_date is the first TTI encounter date (registration proxy,
+  --    used for the report date range).
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_td_register (',
+    'patient_id            INT(11)      NOT NULL PRIMARY KEY,',
+    'first_encounter_id    INT(11),',
+    'uuid                  CHAR(38),',
+    'visit_date            DATE,',
+    'mrn                   VARCHAR(50)  DEFAULT NULL,',          -- (2)
+    'client_name           VARCHAR(255) DEFAULT NULL,',          -- (3)
+    'dob                   DATE         DEFAULT NULL,',          -- (4) age derived
+    'td1_pregnant          DATE         DEFAULT NULL,',          -- (9)
+    'td2_pregnant          DATE         DEFAULT NULL,',          -- (10)
+    'td3_pregnant          DATE         DEFAULT NULL,',          -- (11)
+    'td4_pregnant          DATE         DEFAULT NULL,',          -- (12)
+    'td5_pregnant          DATE         DEFAULT NULL,',          -- (13)
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(visit_date))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
