@@ -452,5 +452,36 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 10. etl_adolescent_nutrition_register (full current shape) ----------
+  --    Row-per-adolescent Adolescent Nutrition Register. Source form:
+  --    "Nutrition" (uuid d2e964c9-c546-4444-8fca-5179a22c8b31). The paper
+  --    register has 47 columns but this form captures almost none of them;
+  --    per the report gap analysis (section 7) only the Nutritional Status
+  --    (mapped to the paper col 9 classification code) and the Remark are
+  --    modeled here, plus patient-level identification (mrn/name/dob/sex).
+  --    Deworming doses, the per-month nutritional screening grid (cols
+  --    10-21), and the weekly IFA grid (cols 23-46) have no source field and
+  --    stay NULL in the report SQL (not declared here). The register is
+  --    per-PATIENT: the latest Nutritional Status / Remark obs across the
+  --    patient's Nutrition encounters win. visit_date is the first Nutrition
+  --    encounter date (registration proxy, used for the report date range).
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_adolescent_nutrition_register (',
+    'patient_id            INT(11)      NOT NULL PRIMARY KEY,',
+    'first_encounter_id    INT(11),',
+    'uuid                  CHAR(38),',
+    'visit_date            DATE,',
+    'mrn                   VARCHAR(50)  DEFAULT NULL,',          -- (2)
+    'client_name           VARCHAR(255) DEFAULT NULL,',          -- (3)
+    'dob                   DATE         DEFAULT NULL,',          -- (6) age derived
+    'sex                   VARCHAR(1)   DEFAULT NULL,',          -- (6) M/F
+    'nutritional_status    VARCHAR(10)  DEFAULT NULL,',          -- (9) classification code
+    'remark                VARCHAR(500) DEFAULT NULL,',          -- (47)
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(visit_date))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
