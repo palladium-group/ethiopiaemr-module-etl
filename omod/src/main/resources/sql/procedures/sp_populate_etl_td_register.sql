@@ -102,7 +102,7 @@ BEGIN
       agg.patient_id,
       agg.first_encounter_id,
       fe.uuid,
-      agg.visit_date,
+      DATE(fe.encounter_datetime)                                        AS visit_date,
       (SELECT hid.identifier FROM patient_identifier hid
          WHERE hid.patient_id = agg.patient_id AND hid.voided = 0
            AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
@@ -112,13 +112,22 @@ BEGIN
       p.birthdate                                                        AS dob,
       agg.td1_pregnant, agg.td2_pregnant, agg.td3_pregnant, agg.td4_pregnant, agg.td5_pregnant,
       fe.date_created,
-      IF(fe.date_changed IS NULL OR fe.date_changed = ''0000-00-00 00:00:00'' OR fe.date_changed = fe.date_created, NULL, fe.date_changed) AS date_last_modified,
+      agg.date_last_modified,
       0 AS voided
     FROM (
       SELECT
         e.patient_id,
-        MIN(e.encounter_id)             AS first_encounter_id,
-        MIN(DATE(e.encounter_datetime)) AS visit_date,
+        -- Earliest TTI encounter for the patient (registration proxy). Chosen
+        -- by encounter_datetime, tie-broken by encounter_id, so first_encounter_id
+        -- and visit_date always describe the SAME encounter even when a later-
+        -- created encounter is back-dated to an earlier clinical date.
+        (SELECT fe2.encounter_id FROM encounter fe2
+           WHERE fe2.patient_id = e.patient_id AND fe2.form_id = ', c_form, ' AND fe2.voided = 0
+           ORDER BY fe2.encounter_datetime, fe2.encounter_id LIMIT 1) AS first_encounter_id,
+        -- Latest real modification across ALL of the patient''s TTI encounters
+        -- (NULL when none were edited). The register row aggregates several
+        -- encounters, so editing a later dose must move date_last_modified.
+        MAX(IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed)) AS date_last_modified,
         MAX(IF(og.concept_id = ', g_tt1, ', DATE(o.value_datetime), NULL)) AS td1_pregnant,
         MAX(IF(og.concept_id = ', g_tt2, ', DATE(o.value_datetime), NULL)) AS td2_pregnant,
         MAX(IF(og.concept_id = ', g_tt3, ', DATE(o.value_datetime), NULL)) AS td3_pregnant,
@@ -134,7 +143,10 @@ BEGIN
       GROUP BY e.patient_id
     ) agg
     INNER JOIN encounter fe  ON fe.encounter_id = agg.first_encounter_id
-    INNER JOIN person p      ON p.person_id = agg.patient_id AND p.voided = 0
+    -- Td/Tetanus register is row-per-WOMAN; exclude any non-female patient who
+    -- happens to have a TTI Immunization encounter. A previously-inserted male
+    -- row is deleted (affected-patient DELETE) and simply not re-inserted here.
+    INNER JOIN person p      ON p.person_id = agg.patient_id AND p.voided = 0 AND p.gender = ''F''
     LEFT JOIN person_name pn ON pn.person_id = agg.patient_id AND pn.voided = 0 AND pn.preferred = 1
   ) AS new_row
   ON DUPLICATE KEY UPDATE
