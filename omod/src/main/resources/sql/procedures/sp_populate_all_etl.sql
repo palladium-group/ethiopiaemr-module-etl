@@ -23,6 +23,7 @@ BEGIN
   CALL sp_populate_etl_family_planning_register(v_last_sync);
   CALL sp_populate_etl_lafp_removal_register(v_last_sync);
   CALL sp_populate_etl_td_register(v_last_sync);
+  CALL sp_populate_etl_adolescent_nutrition_register(v_last_sync);
 
   SELECT "ETL sync complete", CONCAT("Time: ", NOW());
 END
