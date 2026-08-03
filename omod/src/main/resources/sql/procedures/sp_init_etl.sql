@@ -483,5 +483,64 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 11. etl_ayh_register (full current shape) ---------------------------
+  --    Integrated Adolescent and Youth Health (AYH) Service Register.
+  --    Row-per-QUALIFYING-ENCOUNTER: there is no dedicated AYH form in the
+  --    content package, so the register is assembled ACROSS three source
+  --    form families (report gap analysis, section 8) for clients aged
+  --    10-29 at the encounter date:
+  --      * "Family Planning Register"      70577a57-5ec5-48b5-b15c-8d580fd6181d
+  --      * "Comprehensive Abortion Care"   68bd7f46-177c-44b3-a6fa-0ef05b32d89b
+  --      * "Safe Abortion"                 1e55759a-04ca-4c6f-9d26-d7fbf1497e34
+  --    Each encounter yields exactly one row dated by that encounter; the
+  --    columns belonging to the OTHER form family stay NULL on that row (no
+  --    cross-encounter blending, so every row is truthful to one real visit).
+  --    source_form records which family the row came from ('FP' / 'CAC' /
+  --    'SAC') for traceability.
+  --
+  --    The paper register has 30 columns. Only the ones below have a source
+  --    field anywhere in the package; the remaining 15 paper columns are
+  --    emitted as constant NULL by the report SQL and are NOT declared here:
+  --    col 5 (Woreda/Kebele), 6 (Gott/Ketena), 9 (comprehensive AYH
+  --    counseling), 10 (referred from), 12 (HIV re-testing accepted),
+  --    19 (HCG pregnancy test), 22 (STI syndromic), 23 (substance abuse),
+  --    24 (psychotic problem), 25 (SGBV survivor), 26 (NCD screening),
+  --    27 (menstrual hygiene) and 28 (refer/link to other service).
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_ayh_register (',
+    'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'uuid                  CHAR(38),',
+    'visit_date            DATE,',                                -- (8)
+    'source_form           VARCHAR(10)  DEFAULT NULL,',           -- FP | CAC | SAC
+    -- personal identification
+    'mrn                   VARCHAR(50)  DEFAULT NULL,',           -- (2)
+    'client_name           VARCHAR(255) DEFAULT NULL,',           -- (3)
+    'dob                   DATE         DEFAULT NULL,',           -- (4) age derived
+    'sex                   VARCHAR(1)   DEFAULT NULL,',           -- (4) M/F
+    'age                   INT(11)      DEFAULT NULL,',           -- (4) age at visit
+    'marital_status        VARCHAR(10)  DEFAULT NULL,',           -- (7) M/S/D/W
+    -- HIV testing
+    'hiv_test_accepted     VARCHAR(10)  DEFAULT NULL,',           -- (11)
+    'hiv_test_status       VARCHAR(10)  DEFAULT NULL,',           -- (13) P/N
+    'known_hiv_pos_art     VARCHAR(10)  DEFAULT NULL,',           -- (14)
+    'target_pop_cat        VARCHAR(20)  DEFAULT NULL,',           -- (15) A..I
+    -- family planning
+    'new_acceptor          VARCHAR(10)  DEFAULT NULL,',           -- (16)
+    'repeat_acceptor       VARCHAR(10)  DEFAULT NULL,',           -- (17)
+    'contraceptive_code    VARCHAR(50)  DEFAULT NULL,',           -- (18)
+    -- abortion care
+    'safe_abortion_care    VARCHAR(10)  DEFAULT NULL,',           -- (20)
+    'post_abortion_care    VARCHAR(10)  DEFAULT NULL,',           -- (21)
+    -- footer
+    'provider_name         VARCHAR(255) DEFAULT NULL,',           -- (29)
+    'remark                VARCHAR(500) DEFAULT NULL,',           -- (30)
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(visit_date),',
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
