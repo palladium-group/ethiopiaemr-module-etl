@@ -542,5 +542,101 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 12. etl_gmp_register (full current shape) ---------------------------
+  --    GMP and <5 years Nutrition Screening Register (paper form #16, A3).
+  --
+  --    ROW GRAIN: one row per CHILD (patient), NOT per encounter. The paper
+  --    form is a month GRID: each child occupies one printed line and every
+  --    visit lands in a positional monthly cell. The register is therefore
+  --    flattened to one wide row per child.
+  --
+  --    SLOT ANCHOR: the Ethiopian-calendar MONTH of the visit (Hamle=1 ..
+  --    Sene=12, per the printed Ham/Neh/Mesk/.../Sen header) crossed with the
+  --    register YEAR band (Year 1 / Year 2). The register year band is derived
+  --    from the child's first visit: visits in the same EC year as the first
+  --    visit fall in Year 1, the following EC year in Year 2. Visits outside
+  --    that two-year window are not slotted (a child is only followed for 24
+  --    months on one register page).
+  --
+  --    The paper form has three repeating blocks; each is stored as a set of
+  --    24 / 24 / 12 slot columns:
+  --      * GMP Under-2 (paper cols 11-34): 24 slots (Year 1 + Year 2), each
+  --        holding date-of-visit (day), age in months, weight and the
+  --        weight-for-age code (N / MU / SU).
+  --      * U5 Nutrition Screening (paper cols 36-59): 24 slots (Year 1 +
+  --        Year 2), each holding date (day), age, weight, height/length, MUAC,
+  --        bilateral oedema, screening classification (N / MAM / SAM),
+  --        height-for-age and developmental-milestone classification.
+  --      * TAAC counselling (paper cols 61-72): 12 slots (Year 1), each
+  --        holding date (day), age and the four counselling ticks
+  --        (breastfeeding, initiation of complementary feeding, complementary
+  --        feeding code, feeding of sick child, care for child development).
+  --
+  --    Storing 24x4 + 24x9 + 12x7 discrete columns would be ~380 columns and
+  --    exceed practical row limits, so each block's per-slot payload is held
+  --    as a single compact VARCHAR per slot; the report SQL splits it into the
+  --    printed sub-rows. The slot column naming is gmp_y{1,2}_m{1..12},
+  --    scr_y{1,2}_m{1..12} and taac_m{1..12}.
+  --
+  --    Paper columns with no source field anywhere in the content package are
+  --    NOT declared here and are emitted as constant NULL by the report SQL:
+  --    col 7 (Woreda/Kebele), col 8 (Gott/Ketena) and col 9 (PSNP
+  --    beneficiary). See the report gap analysis, section 9.
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_gmp_register (',
+    'patient_id            INT(11)      NOT NULL PRIMARY KEY,',
+    'uuid                  CHAR(38),',
+    'first_visit_date      DATE         DEFAULT NULL,',   -- anchors the Year 1 band
+    'last_visit_date       DATE         DEFAULT NULL,',   -- for date-range filtering
+    'register_ec_year      INT(11)      DEFAULT NULL,',   -- EC year of the first visit (Year 1)
+    -- personal identification (paper cols 1-9)
+    'mrn                   VARCHAR(50)  DEFAULT NULL,',   -- (2)
+    'child_name            VARCHAR(255) DEFAULT NULL,',   -- (3)
+    'dob                   DATE         DEFAULT NULL,',   -- (4)
+    'age_months            INT(11)      DEFAULT NULL,',   -- (5) age in months at last visit
+    'sex                   VARCHAR(1)   DEFAULT NULL,',   -- (5) M/F
+    'mother_name           VARCHAR(255) DEFAULT NULL,',   -- (6) from EPI / Infant Immunization Card
+    -- GMP Under-2 monthly slots (paper cols 11-34), Year 1 then Year 2
+    'gmp_y1_m1  VARCHAR(80) DEFAULT NULL,', 'gmp_y1_m2  VARCHAR(80) DEFAULT NULL,',
+    'gmp_y1_m3  VARCHAR(80) DEFAULT NULL,', 'gmp_y1_m4  VARCHAR(80) DEFAULT NULL,',
+    'gmp_y1_m5  VARCHAR(80) DEFAULT NULL,', 'gmp_y1_m6  VARCHAR(80) DEFAULT NULL,',
+    'gmp_y1_m7  VARCHAR(80) DEFAULT NULL,', 'gmp_y1_m8  VARCHAR(80) DEFAULT NULL,',
+    'gmp_y1_m9  VARCHAR(80) DEFAULT NULL,', 'gmp_y1_m10 VARCHAR(80) DEFAULT NULL,',
+    'gmp_y1_m11 VARCHAR(80) DEFAULT NULL,', 'gmp_y1_m12 VARCHAR(80) DEFAULT NULL,',
+    'gmp_y2_m1  VARCHAR(80) DEFAULT NULL,', 'gmp_y2_m2  VARCHAR(80) DEFAULT NULL,',
+    'gmp_y2_m3  VARCHAR(80) DEFAULT NULL,', 'gmp_y2_m4  VARCHAR(80) DEFAULT NULL,',
+    'gmp_y2_m5  VARCHAR(80) DEFAULT NULL,', 'gmp_y2_m6  VARCHAR(80) DEFAULT NULL,',
+    'gmp_y2_m7  VARCHAR(80) DEFAULT NULL,', 'gmp_y2_m8  VARCHAR(80) DEFAULT NULL,',
+    'gmp_y2_m9  VARCHAR(80) DEFAULT NULL,', 'gmp_y2_m10 VARCHAR(80) DEFAULT NULL,',
+    'gmp_y2_m11 VARCHAR(80) DEFAULT NULL,', 'gmp_y2_m12 VARCHAR(80) DEFAULT NULL,',
+    -- U5 nutrition screening monthly slots (paper cols 36-59), Year 1 then Year 2
+    'scr_y1_m1  VARCHAR(160) DEFAULT NULL,', 'scr_y1_m2  VARCHAR(160) DEFAULT NULL,',
+    'scr_y1_m3  VARCHAR(160) DEFAULT NULL,', 'scr_y1_m4  VARCHAR(160) DEFAULT NULL,',
+    'scr_y1_m5  VARCHAR(160) DEFAULT NULL,', 'scr_y1_m6  VARCHAR(160) DEFAULT NULL,',
+    'scr_y1_m7  VARCHAR(160) DEFAULT NULL,', 'scr_y1_m8  VARCHAR(160) DEFAULT NULL,',
+    'scr_y1_m9  VARCHAR(160) DEFAULT NULL,', 'scr_y1_m10 VARCHAR(160) DEFAULT NULL,',
+    'scr_y1_m11 VARCHAR(160) DEFAULT NULL,', 'scr_y1_m12 VARCHAR(160) DEFAULT NULL,',
+    'scr_y2_m1  VARCHAR(160) DEFAULT NULL,', 'scr_y2_m2  VARCHAR(160) DEFAULT NULL,',
+    'scr_y2_m3  VARCHAR(160) DEFAULT NULL,', 'scr_y2_m4  VARCHAR(160) DEFAULT NULL,',
+    'scr_y2_m5  VARCHAR(160) DEFAULT NULL,', 'scr_y2_m6  VARCHAR(160) DEFAULT NULL,',
+    'scr_y2_m7  VARCHAR(160) DEFAULT NULL,', 'scr_y2_m8  VARCHAR(160) DEFAULT NULL,',
+    'scr_y2_m9  VARCHAR(160) DEFAULT NULL,', 'scr_y2_m10 VARCHAR(160) DEFAULT NULL,',
+    'scr_y2_m11 VARCHAR(160) DEFAULT NULL,', 'scr_y2_m12 VARCHAR(160) DEFAULT NULL,',
+    -- TAAC counselling monthly slots (paper cols 61-72), Year 1
+    'taac_m1  VARCHAR(120) DEFAULT NULL,', 'taac_m2  VARCHAR(120) DEFAULT NULL,',
+    'taac_m3  VARCHAR(120) DEFAULT NULL,', 'taac_m4  VARCHAR(120) DEFAULT NULL,',
+    'taac_m5  VARCHAR(120) DEFAULT NULL,', 'taac_m6  VARCHAR(120) DEFAULT NULL,',
+    'taac_m7  VARCHAR(120) DEFAULT NULL,', 'taac_m8  VARCHAR(120) DEFAULT NULL,',
+    'taac_m9  VARCHAR(120) DEFAULT NULL,', 'taac_m10 VARCHAR(120) DEFAULT NULL,',
+    'taac_m11 VARCHAR(120) DEFAULT NULL,', 'taac_m12 VARCHAR(120) DEFAULT NULL,',
+    -- footer
+    'action_code           VARCHAR(50)  DEFAULT NULL,',   -- (73) action taken code(s) 1-6
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(first_visit_date),',
+    'INDEX(last_visit_date))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
