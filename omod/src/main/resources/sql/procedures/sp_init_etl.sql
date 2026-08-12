@@ -638,5 +638,72 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 13. etl_immunization_form (full current shape) -----------------------
+  --    Flattening of the O3 patient-chart IMMUNIZATIONS widget
+  --    (@openmrs/esm-patient-immunizations-app), which is NOT an AMPATH form
+  --    and has no form JSON: it writes through the FHIR Immunization resource.
+  --    Encounters carry the type named by global property
+  --    fhir2.immunizationsEncounterTypeUuid (29c02aff-… "Immunizations").
+  --
+  --    This is a SEPARATE table from etl_immunization_register on purpose.
+  --    That register is fed by the AMPATH "Routine Immunization Register"
+  --    form and is pivoted row-per-patient into fixed paper-register columns;
+  --    it is left untouched. The widget stores each dose as an obs GROUP under
+  --    concept 1421 IMMUNIZATION HISTORY, and one encounter may hold MANY dose
+  --    groups, so a row-per-encounter pivot cannot represent it without
+  --    fabricating doses.
+  --
+  --    ROW GRAIN: one row per DOSE (one obs group). obs_group_id is the dose
+  --    identity and the primary key. Group members captured:
+  --      984    IMMUNIZATIONS                 coded    -> vaccine_concept_id
+  --      1410   VACCINATION DATE              datetime -> vaccination_date
+  --      1418   IMMUNIZATION SEQUENCE NUMBER  numeric  -> dose_number
+  --      1419   VACCINE MANUFACTURER          text     -> manufacturer
+  --      1420   VACCINE LOT NUMBER            text     -> lot_number
+  --      165907 Vaccine lot expiration date   datetime -> lot_expiration_date
+  --      161011 Free text comment             text     -> note
+  --    The widget's "Next dose date" input is NOT modeled: no concept for it
+  --    exists in the dictionary and it never appears as a group member, i.e.
+  --    the field is never persisted to obs. It is deliberately not declared
+  --    rather than carried as a permanently-NULL column.
+  --
+  --    This table is not backing a paper register; it is a faithful flattening
+  --    of the form, so vaccine_concept_id is kept alongside the resolved
+  --    vaccine_name and no vaccine allow-list is applied (the widget records
+  --    HPV, Yellow Fever, Malaria, TT and others beyond the routine schedule).
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_immunization_form (',
+    'obs_group_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'encounter_id          INT(11),',
+    'uuid                  CHAR(38),',
+    'visit_date            DATE,',
+    -- dose detail
+    'vaccine_concept_id    INT(11)      DEFAULT NULL,',
+    'vaccine_name          VARCHAR(255) DEFAULT NULL,',
+    'vaccination_date      DATE         DEFAULT NULL,',
+    'dose_number           INT(11)      DEFAULT NULL,',
+    'manufacturer          VARCHAR(255) DEFAULT NULL,',
+    'lot_number            VARCHAR(255) DEFAULT NULL,',
+    'lot_expiration_date   DATE         DEFAULT NULL,',
+    'note                  VARCHAR(255) DEFAULT NULL,',
+    -- denormalized demographics (same shape as the other registers)
+    'mrn                   VARCHAR(50)  DEFAULT NULL,',
+    'patient_name          VARCHAR(255) DEFAULT NULL,',
+    'dob                   DATE         DEFAULT NULL,',
+    'sex                   VARCHAR(10)  DEFAULT NULL,',
+    'mother_name           VARCHAR(255) DEFAULT NULL,',
+    'mother_mrn            VARCHAR(50)  DEFAULT NULL,',
+    'woreda                VARCHAR(255) DEFAULT NULL,',
+    'kebele                VARCHAR(255) DEFAULT NULL,',
+    'house_no              VARCHAR(100) DEFAULT NULL,',
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(vaccination_date),',
+    'INDEX(patient_id),',
+    'INDEX(encounter_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
