@@ -111,6 +111,14 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20260812-0014-immunization-form" author="palladium" runOnChange="true">
+        <comment>Install sp_populate_etl_immunization_form (incremental, row-per-dose flattening of the O3 patient-chart immunizations widget; separate from the AMPATH-form-fed etl_immunization_register)</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_immunization_form</sql>
+        <sqlFile path="sql/procedures/sp_populate_etl_immunization_form.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250522-0002-all-etl" author="palladium" runOnChange="true">
         <comment>Install sp_populate_all_etl master procedure (reads last_sync from log)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_all_etl</sql>

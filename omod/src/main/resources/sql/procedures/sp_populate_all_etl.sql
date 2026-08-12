@@ -26,6 +26,7 @@ BEGIN
   CALL sp_populate_etl_adolescent_nutrition_register(v_last_sync);
   CALL sp_populate_etl_ayh_register(v_last_sync);
   CALL sp_populate_etl_gmp_register(v_last_sync);
+  CALL sp_populate_etl_immunization_form(v_last_sync);
 
   SELECT "ETL sync complete", CONCAT("Time: ", NOW());
 END
