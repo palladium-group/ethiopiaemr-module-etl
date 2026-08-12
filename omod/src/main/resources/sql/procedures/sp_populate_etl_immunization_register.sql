@@ -7,10 +7,23 @@ BEGIN
   DECLARE start_time BIGINT;
   DECLARE rows_affected INT DEFAULT 0;
   DECLARE etl_db VARCHAR(64);
+  -- Hepatitis B birth dose concepts. These are NOT part of the coded-vaccine
+  -- (984/1410/1418) obs-group model below: the "Routine Immunization Register"
+  -- form records them as FLAT obs whose own concept identifies the dose, with
+  -- the date in value_datetime and no sequence number. They are resolved by
+  -- uuid because they are locally-minted rather than CIEL concepts.
+  DECLARE c_hepb_bd_within INT;  -- Hep B birth dose within 24 hours       f1a2b3c4-…
+  DECLARE c_hepb_bd_after  INT;  -- Hep B birth dose after 24h, <14 days   a2b3c4d5-…
   SET SESSION sql_mode = '';
   SET etl_db = CONCAT(DATABASE(), '_etl');
   SET start_time = UNIX_TIMESTAMP(NOW(3)) * 1000;
   SELECT "Processing immunization register", CONCAT("Time: ", NOW());
+
+  SELECT concept_id INTO c_hepb_bd_within FROM concept WHERE uuid = 'f1a2b3c4-d5e6-4f70-8a9b-bcdef0123456' LIMIT 1;
+  SELECT concept_id INTO c_hepb_bd_after  FROM concept WHERE uuid = 'a2b3c4d5-e6f7-4801-9b0c-cdef01234567' LIMIT 1;
+  -- A tenant whose dictionary lacks these concepts simply gets NULL columns
+  -- (IFNULL(...,0) below never matches a real concept_id), so no guard is
+  -- needed here — the rest of the register must still build.
 
   -- The UI immunization form creates one encounter per dose with:
   --   concept 984  (IMMUNIZATIONS)      = coded vaccine type
@@ -38,7 +51,8 @@ BEGIN
   SELECT DISTINCT e.patient_id
   FROM encounter e
   INNER JOIN obs o ON o.encounter_id = e.encounter_id
-  WHERE o.concept_id IN (984, 1410, 1418)
+  WHERE (o.concept_id IN (984, 1410, 1418)
+         OR o.concept_id IN (IFNULL(c_hepb_bd_within, 0), IFNULL(c_hepb_bd_after, 0)))
     AND (last_sync IS NULL
          OR e.date_created  >= last_sync
          OR e.date_changed  >= last_sync
@@ -59,6 +73,7 @@ BEGIN
     infant_mrn, infant_name, dob, sex, mother_name, mother_mrn,
     woreda, kebele, house_no,
     bcg_date, opv_0, opv_1, opv_2, opv_3,
+    hepb_bd_within_24hr, hepb_bd_after_24hr,
     dpt_hepb_hib_1, dpt_hepb_hib_2, dpt_hepb_hib_3,
     pcv_1, pcv_2, pcv_3, rota_1, rota_2, ipv,
     measles_1, measles_2, fully_immunized,
@@ -80,6 +95,7 @@ BEGIN
     pa.address2                                                              AS house_no,
     agg.bcg_date,
     agg.opv_0, agg.opv_1, agg.opv_2, agg.opv_3,
+    agg.hepb_bd_within_24hr, agg.hepb_bd_after_24hr,
     agg.dpt_hepb_hib_1, agg.dpt_hepb_hib_2, agg.dpt_hepb_hib_3,
     agg.pcv_1, agg.pcv_2, agg.pcv_3,
     agg.rota_1, agg.rota_2,
@@ -113,22 +129,32 @@ BEGIN
       MAX(IF(vaccine_coded = 783  AND seq = 6, vax_date, NULL))               AS rota_2,
       MAX(IF(vaccine_coded = 1422 AND seq = 1, vax_date, NULL))               AS ipv,
       MAX(IF(vaccine_coded IN (36, 159701) AND seq = 1, vax_date, NULL))      AS measles_1,
-      MAX(IF(vaccine_coded IN (36, 159701) AND seq = 2, vax_date, NULL))      AS measles_2
+      MAX(IF(vaccine_coded IN (36, 159701) AND seq = 2, vax_date, NULL))      AS measles_2,
+      MAX(hepb_bd_within_24hr)                                                AS hepb_bd_within_24hr,
+      MAX(hepb_bd_after_24hr)                                                 AS hepb_bd_after_24hr
     FROM (
       SELECT
         e.patient_id,
         e.encounter_id,
         MAX(IF(o.concept_id = 984,  o.value_coded,             NULL)) AS vaccine_coded,
         MAX(IF(o.concept_id = 1410, DATE(o.value_datetime),    NULL)) AS vax_date,
-        MAX(IF(o.concept_id = 1418, o.value_numeric,           NULL)) AS seq
+        MAX(IF(o.concept_id = 1418, o.value_numeric,           NULL)) AS seq,
+        -- Flat-obs Hep B birth doses, carried per encounter alongside the
+        -- coded-vaccine columns. They are kept SEPARATE from vaccine_coded/
+        -- vax_date because the HAVING below only admits the coded-vaccine
+        -- model; folding them in there would drop them.
+        MAX(IF(o.concept_id = ', IFNULL(c_hepb_bd_within, 0), ', DATE(o.value_datetime), NULL)) AS hepb_bd_within_24hr,
+        MAX(IF(o.concept_id = ', IFNULL(c_hepb_bd_after, 0),  ', DATE(o.value_datetime), NULL)) AS hepb_bd_after_24hr
       FROM encounter e
       INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
       WHERE e.voided = 0
-        AND o.concept_id IN (984, 1410, 1418)
+        AND (o.concept_id IN (984, 1410, 1418)
+             OR o.concept_id IN (', IFNULL(c_hepb_bd_within, 0), ', ', IFNULL(c_hepb_bd_after, 0), '))
         AND e.patient_id IN (SELECT patient_id FROM _imm_affected_patients)
       GROUP BY e.patient_id, e.encounter_id
-      HAVING vaccine_coded IN (886, 783, 781, 1423, 1422, 36, 159701)
-         AND vax_date IS NOT NULL
+      HAVING (vaccine_coded IN (886, 783, 781, 1423, 1422, 36, 159701) AND vax_date IS NOT NULL)
+          OR hepb_bd_within_24hr IS NOT NULL
+          OR hepb_bd_after_24hr  IS NOT NULL
     ) doses
     GROUP BY patient_id
     HAVING bcg_date IS NOT NULL OR opv_0 IS NOT NULL OR opv_1 IS NOT NULL
@@ -137,22 +163,41 @@ BEGIN
         OR pcv_1 IS NOT NULL OR pcv_2 IS NOT NULL OR pcv_3 IS NOT NULL
         OR rota_1 IS NOT NULL OR rota_2 IS NOT NULL OR ipv IS NOT NULL
         OR measles_1 IS NOT NULL OR measles_2 IS NOT NULL
+        OR hepb_bd_within_24hr IS NOT NULL OR hepb_bd_after_24hr IS NOT NULL
   ) agg
   INNER JOIN encounter e   ON e.encounter_id = agg.first_encounter_id
   INNER JOIN person p      ON p.person_id = agg.patient_id AND p.voided = 0
-  LEFT JOIN person_name pn ON pn.person_id = agg.patient_id AND pn.voided = 0 AND pn.preferred = 1
+  -- Every demographic lookup is collapsed to AT MOST ONE ROW PER PERSON. A
+  -- person can have several non-voided rows even with preferred = 1 (observed
+  -- in live data), and a plain LEFT JOIN then fans out and duplicates the
+  -- register row, violating the patient_id primary key.
+  LEFT JOIN person_name pn
+    ON pn.person_name_id = (SELECT pn2.person_name_id FROM person_name pn2
+                            WHERE pn2.person_id = agg.patient_id AND pn2.voided = 0
+                            ORDER BY pn2.preferred DESC, pn2.person_name_id LIMIT 1)
   LEFT JOIN patient_identifier hid
-    ON hid.patient_id = agg.patient_id AND hid.voided = 0
-    AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
+    ON hid.patient_identifier_id = (SELECT hid2.patient_identifier_id FROM patient_identifier hid2
+                                    WHERE hid2.patient_id = agg.patient_id AND hid2.voided = 0
+                                      AND hid2.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
+                                    ORDER BY hid2.preferred DESC, hid2.patient_identifier_id LIMIT 1)
   LEFT JOIN relationship rel
-    ON rel.person_b = agg.patient_id AND rel.relationship = 3 AND rel.voided = 0
+    ON rel.relationship_id = (SELECT rel2.relationship_id FROM relationship rel2
+                              WHERE rel2.person_b = agg.patient_id AND rel2.relationship = 3
+                                AND rel2.voided = 0
+                              ORDER BY rel2.relationship_id LIMIT 1)
   LEFT JOIN person_name mpn
-    ON mpn.person_id = rel.person_a AND mpn.voided = 0 AND mpn.preferred = 1
+    ON mpn.person_name_id = (SELECT mpn2.person_name_id FROM person_name mpn2
+                             WHERE mpn2.person_id = rel.person_a AND mpn2.voided = 0
+                             ORDER BY mpn2.preferred DESC, mpn2.person_name_id LIMIT 1)
   LEFT JOIN patient_identifier mhid
-    ON mhid.patient_id = rel.person_a AND mhid.voided = 0
-    AND mhid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
+    ON mhid.patient_identifier_id = (SELECT mhid2.patient_identifier_id FROM patient_identifier mhid2
+                                     WHERE mhid2.patient_id = rel.person_a AND mhid2.voided = 0
+                                       AND mhid2.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
+                                     ORDER BY mhid2.preferred DESC, mhid2.patient_identifier_id LIMIT 1)
   LEFT JOIN person_address pa
-    ON pa.person_id = agg.patient_id AND pa.voided = 0 AND pa.preferred = 1');
+    ON pa.person_address_id = (SELECT pa2.person_address_id FROM person_address pa2
+                               WHERE pa2.person_id = agg.patient_id AND pa2.voided = 0
+                               ORDER BY pa2.preferred DESC, pa2.person_address_id LIMIT 1)');
   PREPARE st FROM @s; EXECUTE st;
   SET rows_affected = ROW_COUNT();
   DEALLOCATE PREPARE st;
