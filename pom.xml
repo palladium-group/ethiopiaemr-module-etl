@@ -6,7 +6,7 @@
 
     <groupId>org.openmrs.module</groupId>
     <artifactId>ethiopiaemretl</artifactId>
-    <version>1.5.0-SNAPSHOT</version>
+    <version>1.6.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>EthiopiaEMR ETL Module</name>
     <description>Installs the ETL stored procedures and a per-tenant ETL schema (&lt;db&gt;_etl), and schedules periodic ETL refresh.</description>
