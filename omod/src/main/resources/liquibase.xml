@@ -103,6 +103,14 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20260804-0013-gmp-register" author="palladium" runOnChange="true">
+        <comment>Install sp_populate_etl_gmp_register (incremental, row-per-child GMP and &lt;5 years Nutrition Screening register with a flattened Ethiopian-calendar month grid, sourced across the Nutrition / Child Nutritional Assessment / IMAM Program forms)</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_gmp_register</sql>
+        <sqlFile path="sql/procedures/sp_populate_etl_gmp_register.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250522-0002-all-etl" author="palladium" runOnChange="true">
         <comment>Install sp_populate_all_etl master procedure (reads last_sync from log)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_all_etl</sql>
