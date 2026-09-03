@@ -26,9 +26,11 @@ BEGIN
             + 367  * (gc_m - 2 - (gc_m - 14) DIV 12 * 12) DIV 12
             - 3    * ((gc_y + 4900 + (gc_m - 14) DIV 12) DIV 100) DIV 4;
 
-    -- Convert JDN to Ethiopian date
-    -- Ethiopian epoch offset: JDN of Meskerem 1, 1 EC = 1723855
-    SET r = jdn - 1723855;
+    -- Convert JDN to Ethiopian date.
+    -- 1723856 is the JDN of Meskerem 1, 1 EC, so r is a 0-based day count from it.
+    -- (The previous 1723855 was one day short, which reported every Ethiopian New
+    -- Year as Meskerem 2 — e.g. 2025-09-11 came back as 02/01/2018.)
+    SET r = jdn - 1723856;
 
     SET ec_y = (4 * r + 3) DIV 1461;
     SET r    = r - 365 * ec_y - ec_y DIV 4;
