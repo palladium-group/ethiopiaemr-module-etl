@@ -142,7 +142,7 @@ BEGIN
     d.patient_id,
     d.encounter_id,
     d.uuid,
-    DATE(d.encounter_datetime)                                              AS visit_date,
+    fn_local_date(d.encounter_datetime)                                              AS visit_date,
     d.vaccine_concept_id,
     vcn.name                                                                AS vaccine_name,
     d.vaccination_date,
@@ -173,11 +173,11 @@ BEGIN
       e.date_created,
       IF((e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created), NULL, e.date_changed) AS date_last_modified,
       MAX(IF(m.concept_id = ', IFNULL(c_vaccine, 0),      ', m.value_coded,          NULL)) AS vaccine_concept_id,
-      MAX(IF(m.concept_id = ', IFNULL(c_vax_date, 0),     ', DATE(m.value_datetime), NULL)) AS vaccination_date,
+      MAX(IF(m.concept_id = ', IFNULL(c_vax_date, 0),     ', fn_local_date(m.value_datetime), NULL)) AS vaccination_date,
       MAX(IF(m.concept_id = ', IFNULL(c_dose_number, 0),  ', m.value_numeric,        NULL)) AS dose_number,
       MAX(IF(m.concept_id = ', IFNULL(c_manufacturer, 0), ', m.value_text,           NULL)) AS manufacturer,
       MAX(IF(m.concept_id = ', IFNULL(c_lot_number, 0),   ', m.value_text,           NULL)) AS lot_number,
-      MAX(IF(m.concept_id = ', IFNULL(c_lot_expiry, 0),   ', DATE(m.value_datetime), NULL)) AS lot_expiration_date,
+      MAX(IF(m.concept_id = ', IFNULL(c_lot_expiry, 0),   ', fn_local_date(m.value_datetime), NULL)) AS lot_expiration_date,
       MAX(IF(m.concept_id = ', IFNULL(c_note, 0),         ', m.value_text,           NULL)) AS note
     FROM obs g
     INNER JOIN encounter e ON e.encounter_id = g.encounter_id AND e.voided = 0
