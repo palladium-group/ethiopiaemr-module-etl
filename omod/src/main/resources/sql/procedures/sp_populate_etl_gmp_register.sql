@@ -285,8 +285,8 @@ BEGIN
     SELECT
       e2.encounter_id,
       e2.patient_id,
-      DATE(e2.encounter_datetime)                                     AS visit_date,
-      TIMESTAMPDIFF(MONTH, p.birthdate, DATE(e2.encounter_datetime))  AS age_months,
+      fn_local_date(e2.encounter_datetime)                                     AS visit_date,
+      TIMESTAMPDIFF(MONTH, p.birthdate, fn_local_date(e2.encounter_datetime))  AS age_months,
       -- Weight (kg) — the same concept 5089 on all three forms.
       MAX(CASE WHEN o.concept_id = ', c_weight, ' THEN o.value_numeric ELSE NULL END) AS weight,
       -- Height/Length (cm): IMAM records Length separately for under-2s; the
@@ -370,7 +370,7 @@ BEGIN
       -- Age scope: under-five children only. Clients with no recorded
       -- birthdate are excluded, since their age cannot be established.
       AND p.birthdate IS NOT NULL
-      AND TIMESTAMPDIFF(MONTH, p.birthdate, DATE(e2.encounter_datetime)) BETWEEN 0 AND 59
+      AND TIMESTAMPDIFF(MONTH, p.birthdate, fn_local_date(e2.encounter_datetime)) BETWEEN 0 AND 59
     GROUP BY e2.encounter_id, e2.patient_id, e2.encounter_datetime, p.birthdate
   ) agg');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;

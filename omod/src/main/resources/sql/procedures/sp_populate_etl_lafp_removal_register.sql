@@ -258,7 +258,7 @@ BEGIN
       COALESCE(c.client_name_obs,
         TRIM(CONCAT_WS('' '', pn.given_name, pn.middle_name, pn.family_name))) AS client_name,
       COALESCE(c.age_obs,
-        TIMESTAMPDIFF(YEAR, p.birthdate, DATE(IFNULL(c.removal_date, e.encounter_datetime)))) AS age,
+        TIMESTAMPDIFF(YEAR, p.birthdate, fn_local_date(IFNULL(c.removal_date, e.encounter_datetime)))) AS age,
       c.reg_date, c.insertion_date, c.lafp_type, c.lafp_place,
       c.removal_date, c.duration_months, c.removal_reason,
       c.hiv_test_offered, c.hiv_test_performed, c.hiv_result, c.hiv_counsel_offered, c.hiv_pos_linked_art,
@@ -273,8 +273,8 @@ BEGIN
         MAX(IF(o.concept_id = ', c_mrn, ', o.value_text, NULL)) AS mrn_obs,
         MAX(IF(o.concept_id = ', c_client_name, ', o.value_text, NULL)) AS client_name_obs,
         MAX(IF(o.concept_id = ', c_age, ', FLOOR(o.value_numeric), NULL)) AS age_obs,
-        MAX(IF(o.concept_id = ', c_reg_date, ', DATE(o.value_datetime), NULL)) AS reg_date,
-        MAX(IF(o.concept_id = ', c_insertion, ', DATE(o.value_datetime), NULL)) AS insertion_date,
+        MAX(IF(o.concept_id = ', c_reg_date, ', fn_local_date(o.value_datetime), NULL)) AS reg_date,
+        MAX(IF(o.concept_id = ', c_insertion, ', fn_local_date(o.value_datetime), NULL)) AS insertion_date,
         MAX(
           CASE WHEN o.concept_id = ', c_lafp_type, ' THEN
             CASE o.value_coded
@@ -293,7 +293,7 @@ BEGIN
               WHEN ', a_private,  ' THEN ''4''
               ELSE NULL END
           ELSE NULL END) AS lafp_place,
-        MAX(IF(o.concept_id = ', c_removal_date, ', DATE(o.value_datetime), NULL)) AS removal_date,
+        MAX(IF(o.concept_id = ', c_removal_date, ', fn_local_date(o.value_datetime), NULL)) AS removal_date,
         MAX(IF(o.concept_id IN (', c_dur_implanon, ',', c_dur_sino, ',', c_dur_jadelle, ',', c_dur_iud, ',', c_dur_other, '),
                FLOOR(o.value_numeric), NULL)) AS duration_months,
         MAX(

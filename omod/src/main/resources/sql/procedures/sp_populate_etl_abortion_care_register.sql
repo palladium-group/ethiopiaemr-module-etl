@@ -210,13 +210,13 @@ BEGIN
       c.encounter_id,
       c.patient_id,
       e.uuid,
-      DATE(e.encounter_datetime)                                      AS visit_date,
+      fn_local_date(e.encounter_datetime)                                      AS visit_date,
       (SELECT hid.identifier FROM patient_identifier hid
          WHERE hid.patient_id = c.patient_id AND hid.voided = 0
            AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
          ORDER BY hid.preferred DESC, hid.patient_identifier_id
          LIMIT 1)                                                     AS mrn,
-      TIMESTAMPDIFF(YEAR, p.birthdate, DATE(e.encounter_datetime))    AS age,
+      TIMESTAMPDIFF(YEAR, p.birthdate, fn_local_date(e.encounter_datetime))    AS age,
       c.gestational_age,
       c.gravida,
       c.para,

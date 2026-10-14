@@ -103,7 +103,7 @@ BEGIN
       agg.patient_id,
       agg.first_encounter_id,
       fe.uuid,
-      DATE(fe.encounter_datetime)                                        AS visit_date,
+      fn_local_date(fe.encounter_datetime)                                        AS visit_date,
       (SELECT hid.identifier FROM patient_identifier hid
          WHERE hid.patient_id = agg.patient_id AND hid.voided = 0
            AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)

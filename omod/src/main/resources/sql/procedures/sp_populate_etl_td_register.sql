@@ -102,7 +102,7 @@ BEGIN
       agg.patient_id,
       agg.first_encounter_id,
       fe.uuid,
-      DATE(fe.encounter_datetime)                                        AS visit_date,
+      fn_local_date(fe.encounter_datetime)                                        AS visit_date,
       (SELECT hid.identifier FROM patient_identifier hid
          WHERE hid.patient_id = agg.patient_id AND hid.voided = 0
            AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
@@ -128,11 +128,11 @@ BEGIN
         -- (NULL when none were edited). The register row aggregates several
         -- encounters, so editing a later dose must move date_last_modified.
         MAX(IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed)) AS date_last_modified,
-        MAX(IF(og.concept_id = ', g_tt1, ', DATE(o.value_datetime), NULL)) AS td1_pregnant,
-        MAX(IF(og.concept_id = ', g_tt2, ', DATE(o.value_datetime), NULL)) AS td2_pregnant,
-        MAX(IF(og.concept_id = ', g_tt3, ', DATE(o.value_datetime), NULL)) AS td3_pregnant,
-        MAX(IF(og.concept_id = ', g_tt4, ', DATE(o.value_datetime), NULL)) AS td4_pregnant,
-        MAX(IF(og.concept_id = ', g_tt5, ', DATE(o.value_datetime), NULL)) AS td5_pregnant
+        MAX(IF(og.concept_id = ', g_tt1, ', fn_local_date(o.value_datetime), NULL)) AS td1_pregnant,
+        MAX(IF(og.concept_id = ', g_tt2, ', fn_local_date(o.value_datetime), NULL)) AS td2_pregnant,
+        MAX(IF(og.concept_id = ', g_tt3, ', fn_local_date(o.value_datetime), NULL)) AS td3_pregnant,
+        MAX(IF(og.concept_id = ', g_tt4, ', fn_local_date(o.value_datetime), NULL)) AS td4_pregnant,
+        MAX(IF(og.concept_id = ', g_tt5, ', fn_local_date(o.value_datetime), NULL)) AS td5_pregnant
       FROM encounter e
       LEFT JOIN obs o  ON o.encounter_id = e.encounter_id AND o.voided = 0
                       AND o.concept_id = ', c_date_given, '

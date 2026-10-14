@@ -257,7 +257,7 @@ BEGIN
          ORDER BY hid.preferred DESC, hid.patient_identifier_id
          LIMIT 1)                                                     AS mrn,
       TRIM(CONCAT_WS('' '', pn.given_name, pn.middle_name, pn.family_name)) AS mother_name,
-      TIMESTAMPDIFF(YEAR, p.birthdate, DATE(IFNULL(c.delivery_datetime, e.encounter_datetime))) AS age,
+      TIMESTAMPDIFF(YEAR, p.birthdate, fn_local_date(IFNULL(c.delivery_datetime, e.encounter_datetime))) AS age,
       pa.address5                                                          AS kebele,
       c.delivery_datetime,
       c.svd, c.caesarean, c.forceps_vacuum,
