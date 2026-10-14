@@ -234,6 +234,11 @@ BEGIN
   -- the ETL target schema; concept ids are inlined via CONCAT. Literal single
   -- quotes inside are doubled ('') for CONCAT. ON DUPLICATE KEY UPDATE uses a
   -- derived-table alias (new_row) instead of the deprecated VALUES().
+  --
+  -- delivery_datetime is stored in Ethiopian (UTC+03:00) wall-clock time, not as
+  -- the raw UTC obs value, so a date-only delivery on the 21st stays on the 21st
+  -- for any report that takes DATE() of it (same offset as fn_local_date). age
+  -- therefore takes a plain DATE() of it rather than fn_local_date.
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_delivery_register (
     encounter_id, patient_id, uuid,
     mrn, mother_name, age, kebele,
@@ -257,7 +262,7 @@ BEGIN
          ORDER BY hid.preferred DESC, hid.patient_identifier_id
          LIMIT 1)                                                     AS mrn,
       TRIM(CONCAT_WS('' '', pn.given_name, pn.middle_name, pn.family_name)) AS mother_name,
-      TIMESTAMPDIFF(YEAR, p.birthdate, DATE(IFNULL(c.delivery_datetime, e.encounter_datetime))) AS age,
+      TIMESTAMPDIFF(YEAR, p.birthdate, IFNULL(DATE(c.delivery_datetime), fn_local_date(e.encounter_datetime))) AS age,
       pa.address5                                                          AS kebele,
       c.delivery_datetime,
       c.svd, c.caesarean, c.forceps_vacuum,
@@ -282,7 +287,7 @@ BEGIN
       SELECT
         e.encounter_id,
         e.patient_id,
-        MAX(IF(o.concept_id = ', c_delivery_dt, ', o.value_datetime, NULL)) AS delivery_datetime,
+        MAX(IF(o.concept_id = ', c_delivery_dt, ', o.value_datetime + INTERVAL 3 HOUR, NULL)) AS delivery_datetime,
         MAX(IF(o.concept_id = ', c_delivery_type, ' AND o.value_coded = ', a_svd,       ', _utf8mb4 0xE2889A, NULL)) AS svd,
         MAX(IF(o.concept_id = ', c_delivery_type, ' AND o.value_coded = ', a_caesarean, ', _utf8mb4 0xE2889A, NULL)) AS caesarean,
         MAX(IF(o.concept_id = ', c_delivery_type, ' AND o.value_coded IN (', a_vacuum, ', ', a_forceps, '), _utf8mb4 0xE2889A, NULL)) AS forceps_vacuum,

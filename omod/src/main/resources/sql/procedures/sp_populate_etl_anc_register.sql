@@ -134,8 +134,8 @@ BEGIN
   INSERT INTO _anc_mother
   SELECT
     e.patient_id,
-    MAX(IF(o.concept_id = c_lnmp,         DATE(o.value_datetime), NULL)),
-    MAX(IF(o.concept_id = c_edd,          DATE(o.value_datetime), NULL)),
+    MAX(IF(o.concept_id = c_lnmp,         fn_local_date(o.value_datetime), NULL)),
+    MAX(IF(o.concept_id = c_edd,          fn_local_date(o.value_datetime), NULL)),
     MAX(IF(o.concept_id = c_hiv_accepted, cn.name,                NULL)),
     MAX(IF(o.concept_id = c_hiv_result,   cn.name,                NULL)),
     MAX(IF(o.concept_id = c_posttest,     cn.name,                NULL)),
@@ -215,7 +215,7 @@ BEGIN
         e.patient_id,
         e.encounter_id,
         CAST(MAX(IF(o.concept_id = ', c_contact_num,  ', REGEXP_SUBSTR(cn.name, ''[0-9]+''), NULL)) AS UNSIGNED) AS contact_number,
-        MAX(IF(o.concept_id = ', c_visit_date,   ', DATE(o.value_datetime), NULL)) AS contact_date,
+        MAX(IF(o.concept_id = ', c_visit_date,   ', fn_local_date(o.value_datetime), NULL)) AS contact_date,
         MAX(IF(o.concept_id = ', c_ga_weeks,     ', o.value_numeric,        NULL)) AS ga_weeks,
         MAX(IF(o.concept_id = ', c_ultrasound,   ', cn.name,                NULL)) AS ultrasound_within_24w,
         MAX(IF(o.concept_id = ', c_syph_result,  ', cn.name,                NULL)) AS syphilis_result,
@@ -225,7 +225,7 @@ BEGIN
         MAX(IF(o.concept_id = ', c_deworming,    ', cn.name,                NULL)) AS deworming,
         MAX(IF(o.concept_id = ', c_muac,         ', o.value_numeric,        NULL)) AS muac,
         TRIM(CONCAT_WS('' '',
-          MAX(IF(o.concept_id = ', c_next_appt,    ', fn_gc_to_ec_date(DATE(o.value_datetime)), NULL)),
+          MAX(IF(o.concept_id = ', c_next_appt,    ', fn_gc_to_ec_date(fn_local_date(o.value_datetime)), NULL)),
           MAX(IF(o.concept_id = ', c_action_taken, ', o.value_text, NULL))
         )) AS remarks
       FROM encounter e

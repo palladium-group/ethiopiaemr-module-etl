@@ -92,7 +92,7 @@ BEGIN
     agg.patient_id,
     agg.first_encounter_id,
     e.uuid,
-    DATE(e.encounter_datetime)                                               AS visit_date,
+    fn_local_date(e.encounter_datetime)                                               AS visit_date,
     hid.identifier                                                           AS infant_mrn,
     TRIM(CONCAT_WS('' '', pn.given_name, pn.middle_name, pn.family_name))     AS infant_name,
     p.birthdate                                                              AS dob,
@@ -146,14 +146,14 @@ BEGIN
         e.patient_id,
         e.encounter_id,
         MAX(IF(o.concept_id = 984,  o.value_coded,             NULL)) AS vaccine_coded,
-        MAX(IF(o.concept_id = 1410, DATE(o.value_datetime),    NULL)) AS vax_date,
+        MAX(IF(o.concept_id = 1410, fn_local_date(o.value_datetime),    NULL)) AS vax_date,
         MAX(IF(o.concept_id = 1418, o.value_numeric,           NULL)) AS seq,
         -- Flat-obs Hep B birth doses, carried per encounter alongside the
         -- coded-vaccine columns. They are kept SEPARATE from vaccine_coded/
         -- vax_date because the HAVING below only admits the coded-vaccine
         -- model; folding them in there would drop them.
-        MAX(IF(o.concept_id = ', IFNULL(c_hepb_bd_within, 0), ', DATE(o.value_datetime), NULL)) AS hepb_bd_within_24hr,
-        MAX(IF(o.concept_id = ', IFNULL(c_hepb_bd_after, 0),  ', DATE(o.value_datetime), NULL)) AS hepb_bd_after_24hr,
+        MAX(IF(o.concept_id = ', IFNULL(c_hepb_bd_within, 0), ', fn_local_date(o.value_datetime), NULL)) AS hepb_bd_within_24hr,
+        MAX(IF(o.concept_id = ', IFNULL(c_hepb_bd_after, 0),  ', fn_local_date(o.value_datetime), NULL)) AS hepb_bd_after_24hr,
         -- recorded Yes/No answer, carried per encounter like the flat dates above
         MAX(IF(o.concept_id = ', IFNULL(c_fully_immunized, 0), ', o.value_coded,          NULL)) AS fully_immunized_coded
       FROM encounter e

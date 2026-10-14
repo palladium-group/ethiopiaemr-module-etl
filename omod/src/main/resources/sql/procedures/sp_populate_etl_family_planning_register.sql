@@ -239,13 +239,13 @@ BEGIN
          ORDER BY hid.preferred DESC, hid.patient_identifier_id
          LIMIT 1)                                                     AS mrn,
       TRIM(CONCAT_WS('' '', pn.given_name, pn.middle_name, pn.family_name)) AS client_name,
-      TIMESTAMPDIFF(YEAR, p.birthdate, DATE(IFNULL(c.reg_date, e.encounter_datetime))) AS age,
+      TIMESTAMPDIFF(YEAR, p.birthdate, fn_local_date(IFNULL(c.reg_date, e.encounter_datetime))) AS age,
       CASE p.gender WHEN ''M'' THEN ''M'' WHEN ''F'' THEN ''F'' ELSE p.gender END AS sex,
       c.reg_date, c.new_acceptor, c.repeat_acceptor,
       c.hiv_test_offered, c.hiv_test_performed, c.hiv_result, c.hiv_counsel_offered, c.hiv_pos_linked_art,
       c.target_pop_cat, c.td_status_checked, c.contraindication_iucd,
       c.visit_number,
-      DATE(e.encounter_datetime) AS visit_date,
+      fn_local_date(e.encounter_datetime) AS visit_date,
       c.contraceptive_code, c.appointment_date,
       COALESCE(c.remark,
         (SELECT TRIM(CONCAT_WS('' '', prov_pn.given_name, prov_pn.family_name))
@@ -262,7 +262,7 @@ BEGIN
       SELECT
         e.encounter_id,
         e.patient_id,
-        MAX(IF(o.concept_id = ', c_reg_date, ', DATE(o.value_datetime), NULL)) AS reg_date,
+        MAX(IF(o.concept_id = ', c_reg_date, ', fn_local_date(o.value_datetime), NULL)) AS reg_date,
         MAX(IF(o.concept_id = ', c_user_type, ' AND o.value_coded = ', a_new,      ', _utf8mb4 0xE2889A, NULL)) AS new_acceptor,
         MAX(IF(o.concept_id = ', c_user_type, ' AND o.value_coded = ', a_existing, ', _utf8mb4 0xE2889A, NULL)) AS repeat_acceptor,
         MAX(IF(o.concept_id = ', c_hiv_offered,   ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS hiv_test_offered,
@@ -306,7 +306,7 @@ BEGIN
               WHEN ', a_other_contra, ' THEN ''Oth''
               ELSE NULL END
           ELSE NULL END) AS contraceptive_code,
-        MAX(IF(o.concept_id = ', c_appt_date, ', DATE(o.value_datetime), NULL)) AS appointment_date,
+        MAX(IF(o.concept_id = ', c_appt_date, ', fn_local_date(o.value_datetime), NULL)) AS appointment_date,
         MAX(IF(o.concept_id = ', c_remark, ', o.value_text, NULL)) AS remark
       FROM encounter e
       INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0

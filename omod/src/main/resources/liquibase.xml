@@ -31,6 +31,14 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20261014-0015-fn-local-date" author="palladium" runOnChange="true">
+        <comment>Install fn_local_date — the Ethiopian (UTC+03:00) calendar day of a UTC-stored DATETIME</comment>
+        <sql>DROP FUNCTION IF EXISTS fn_local_date</sql>
+        <sqlFile path="sql/functions/fn_local_date.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250526-0002-immunization" author="palladium" runOnChange="true">
         <comment>Install sp_populate_etl_immunization_register (incremental)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_immunization_register</sql>
@@ -175,6 +183,34 @@
             UPDATE scheduler_task_config
             SET description = 'Periodically refreshes the per-tenant ETL tables (&lt;db&gt;_etl) from raw OpenMRS data'
             WHERE schedulable_class = 'org.openmrs.module.ethiopiaemretl.task.RefreshEtlTablesTask'
+        </sql>
+    </changeSet>
+
+    <!-- ================================================================
+         5. Force one full ETL reload after the switch to Ethiopian-time
+            dates (fn_local_date). The populate procedures are incremental,
+            so rows built before the upgrade would keep their UTC-based
+            dates (a "1 Tir" dose stays on 30 Tahsas, in the previous HMIS
+            month) until their source happened to change. Clearing the
+            sync log makes the next scheduled sync a full load, which
+            deletes and rebuilds every row with the new dates. Runs once.
+            A fresh install has no ETL schema yet (the activator creates it
+            after Liquibase), so there is nothing to reload: MARK_RAN.
+         ================================================================ -->
+    <changeSet id="ethiopiaemretl-20261014-0016-full-reload-local-dates" author="palladium">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM information_schema.tables
+                WHERE table_schema = CONCAT(DATABASE(), '_etl')
+                  AND table_name = 'etl_sync_log'
+            </sqlCheck>
+        </preConditions>
+        <comment>Clear etl_sync_log so the next sync fully rebuilds every flat table with Ethiopian-time dates</comment>
+        <sql>
+            SET @etl_full_reload = CONCAT('DELETE FROM `', DATABASE(), '_etl`.etl_sync_log');
+            PREPARE etl_full_reload FROM @etl_full_reload;
+            EXECUTE etl_full_reload;
+            DEALLOCATE PREPARE etl_full_reload;
         </sql>
     </changeSet>
 

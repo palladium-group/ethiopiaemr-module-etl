@@ -307,7 +307,7 @@ BEGIN
       agg.encounter_id,
       agg.patient_id,
       e.uuid,
-      DATE(e.encounter_datetime)                                       AS visit_date,
+      fn_local_date(e.encounter_datetime)                                       AS visit_date,
       CASE e.form_id
         WHEN ', f_fp,  ' THEN ''FP''
         WHEN ', f_cac, ' THEN ''CAC''
@@ -321,7 +321,7 @@ BEGIN
       TRIM(CONCAT_WS('' '', pn.given_name, pn.middle_name, pn.family_name)) AS client_name,
       p.birthdate                                                      AS dob,
       CASE p.gender WHEN ''M'' THEN ''M'' WHEN ''F'' THEN ''F'' ELSE p.gender END AS sex,
-      TIMESTAMPDIFF(YEAR, p.birthdate, DATE(e.encounter_datetime))     AS age,
+      TIMESTAMPDIFF(YEAR, p.birthdate, fn_local_date(e.encounter_datetime))     AS age,
       agg.marital_status,
       agg.hiv_test_accepted,
       agg.hiv_test_status,
@@ -457,7 +457,7 @@ BEGIN
     -- date), matching the tally bands printed on the register. Clients with no
     -- recorded birthdate are excluded, since their age cannot be established.
     WHERE p.birthdate IS NOT NULL
-      AND TIMESTAMPDIFF(YEAR, p.birthdate, DATE(e.encounter_datetime)) BETWEEN 10 AND 29
+      AND TIMESTAMPDIFF(YEAR, p.birthdate, fn_local_date(e.encounter_datetime)) BETWEEN 10 AND 29
   ) AS new_row
   ON DUPLICATE KEY UPDATE
     patient_id         = new_row.patient_id,
