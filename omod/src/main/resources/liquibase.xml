@@ -31,6 +31,14 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20261014-0015-fn-local-date" author="palladium" runOnChange="true">
+        <comment>Install fn_local_date — the Ethiopian (UTC+03:00) calendar day of a UTC-stored DATETIME</comment>
+        <sql>DROP FUNCTION IF EXISTS fn_local_date</sql>
+        <sqlFile path="sql/functions/fn_local_date.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250526-0002-immunization" author="palladium" runOnChange="true">
         <comment>Install sp_populate_etl_immunization_register (incremental)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_immunization_register</sql>
