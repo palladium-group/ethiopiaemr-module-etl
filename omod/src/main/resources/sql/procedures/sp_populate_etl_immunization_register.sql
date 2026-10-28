@@ -21,6 +21,8 @@ BEGIN
   -- table. The recorded answer is now the only source; it is NULL when the
   -- question was never answered rather than being inferred.
   DECLARE c_fully_immunized INT;  -- Fully Immunized                       3071425c-…
+  -- "Protected at Birth" as RECORDED on the form (coded Yes 1065 / No 1066).
+  DECLARE c_pab INT;              -- Protected from neonatal tetanus at birth 164826
   SET SESSION sql_mode = '';
   SET etl_db = CONCAT(DATABASE(), '_etl');
   SET start_time = UNIX_TIMESTAMP(NOW(3)) * 1000;
@@ -29,6 +31,7 @@ BEGIN
   SELECT concept_id INTO c_hepb_bd_within  FROM concept WHERE uuid = 'f1a2b3c4-d5e6-4f70-8a9b-bcdef0123456' LIMIT 1;
   SELECT concept_id INTO c_hepb_bd_after   FROM concept WHERE uuid = 'a2b3c4d5-e6f7-4801-9b0c-cdef01234567' LIMIT 1;
   SELECT concept_id INTO c_fully_immunized FROM concept WHERE uuid = '3071425c-0415-2345-6789-012345abcdfa' LIMIT 1;
+  SELECT concept_id INTO c_pab             FROM concept WHERE uuid = '164826AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   -- A tenant whose dictionary lacks these concepts simply gets NULL columns
   -- (IFNULL(...,0) below never matches a real concept_id), so no guard is
   -- needed here — the rest of the register must still build.
@@ -61,7 +64,7 @@ BEGIN
   INNER JOIN obs o ON o.encounter_id = e.encounter_id
   WHERE (o.concept_id IN (984, 1410, 1418)
          OR o.concept_id IN (IFNULL(c_hepb_bd_within, 0), IFNULL(c_hepb_bd_after, 0),
-                             IFNULL(c_fully_immunized, 0)))
+                             IFNULL(c_fully_immunized, 0), IFNULL(c_pab, 0)))
     AND (last_sync IS NULL
          OR e.date_created  >= last_sync
          OR e.date_changed  >= last_sync
@@ -85,7 +88,7 @@ BEGIN
     hepb_bd_within_24hr, hepb_bd_after_24hr,
     dpt_hepb_hib_1, dpt_hepb_hib_2, dpt_hepb_hib_3,
     pcv_1, pcv_2, pcv_3, rota_1, rota_2, ipv,
-    measles_1, measles_2, fully_immunized,
+    measles_1, measles_2, fully_immunized, pab,
     date_created, date_last_modified, voided
   )
   SELECT
@@ -115,6 +118,11 @@ BEGIN
       WHEN 1066 THEN ''No''
       ELSE NULL
     END                                                                      AS fully_immunized,
+    CASE agg.pab_coded
+      WHEN 1065 THEN ''Yes''
+      WHEN 1066 THEN ''No''
+      ELSE NULL
+    END                                                                      AS pab,
     e.date_created,
     IF((e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created), NULL, e.date_changed) AS date_last_modified,
     0                                                                        AS voided
@@ -140,7 +148,8 @@ BEGIN
       MAX(IF(vaccine_coded IN (36, 159701) AND seq = 2, vax_date, NULL))      AS measles_2,
       MAX(hepb_bd_within_24hr)                                                AS hepb_bd_within_24hr,
       MAX(hepb_bd_after_24hr)                                                 AS hepb_bd_after_24hr,
-      MAX(fully_immunized_coded)                                              AS fully_immunized_coded
+      MAX(fully_immunized_coded)                                              AS fully_immunized_coded,
+      MAX(pab_coded)                                                          AS pab_coded
     FROM (
       SELECT
         e.patient_id,
@@ -155,19 +164,21 @@ BEGIN
         MAX(IF(o.concept_id = ', IFNULL(c_hepb_bd_within, 0), ', fn_local_date(o.value_datetime), NULL)) AS hepb_bd_within_24hr,
         MAX(IF(o.concept_id = ', IFNULL(c_hepb_bd_after, 0),  ', fn_local_date(o.value_datetime), NULL)) AS hepb_bd_after_24hr,
         -- recorded Yes/No answer, carried per encounter like the flat dates above
-        MAX(IF(o.concept_id = ', IFNULL(c_fully_immunized, 0), ', o.value_coded,          NULL)) AS fully_immunized_coded
+        MAX(IF(o.concept_id = ', IFNULL(c_fully_immunized, 0), ', o.value_coded,          NULL)) AS fully_immunized_coded,
+        MAX(IF(o.concept_id = ', IFNULL(c_pab, 0), ', o.value_coded,          NULL)) AS pab_coded
       FROM encounter e
       INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
       WHERE e.voided = 0
         AND (o.concept_id IN (984, 1410, 1418)
              OR o.concept_id IN (', IFNULL(c_hepb_bd_within, 0), ', ', IFNULL(c_hepb_bd_after, 0), ',
-                                 ', IFNULL(c_fully_immunized, 0), '))
+                                 ', IFNULL(c_fully_immunized, 0), ', ', IFNULL(c_pab, 0), '))
         AND e.patient_id IN (SELECT patient_id FROM _imm_affected_patients)
       GROUP BY e.patient_id, e.encounter_id
       HAVING (vaccine_coded IN (886, 783, 781, 1423, 1422, 36, 159701) AND vax_date IS NOT NULL)
           OR hepb_bd_within_24hr IS NOT NULL
           OR hepb_bd_after_24hr  IS NOT NULL
           OR fully_immunized_coded IS NOT NULL
+          OR pab_coded IS NOT NULL
     ) doses
     GROUP BY patient_id
     HAVING bcg_date IS NOT NULL OR opv_0 IS NOT NULL OR opv_1 IS NOT NULL
@@ -178,6 +189,7 @@ BEGIN
         OR measles_1 IS NOT NULL OR measles_2 IS NOT NULL
         OR hepb_bd_within_24hr IS NOT NULL OR hepb_bd_after_24hr IS NOT NULL
         OR fully_immunized_coded IS NOT NULL
+        OR pab_coded IS NOT NULL
   ) agg
   INNER JOIN encounter e   ON e.encounter_id = agg.first_encounter_id
   INNER JOIN person p      ON p.person_id = agg.patient_id AND p.voided = 0
