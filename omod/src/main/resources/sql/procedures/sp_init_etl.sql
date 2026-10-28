@@ -83,6 +83,7 @@ BEGIN
     'measles_1           DATE         DEFAULT NULL,',
     'measles_2           DATE         DEFAULT NULL,',
     'fully_immunized            VARCHAR(10)  DEFAULT NULL,',
+    'fully_immunized_date       DATE         DEFAULT NULL,',
     'td_doses_last_pregnancy    INT(11)      DEFAULT NULL,',
     'td_doses_total             INT(11)      DEFAULT NULL,',
     'pab                        VARCHAR(10)  DEFAULT NULL,',
@@ -96,6 +97,15 @@ BEGIN
     'INDEX(visit_date),',
     'INDEX(dob))');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  -- Adds fully_immunized_date to a register table created before it existed.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = etl_db AND table_name = 'etl_immunization_register'
+                   AND column_name = 'fully_immunized_date') THEN
+    SET @s = CONCAT('ALTER TABLE `', etl_db, '`.etl_immunization_register ',
+                    'ADD COLUMN fully_immunized_date DATE DEFAULT NULL AFTER fully_immunized');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+  END IF;
 
   -- 4. etl_anc_register (full current shape) ---------------------------
   --    Row-per-(mother, ANC contact). The source form models 8 contacts as

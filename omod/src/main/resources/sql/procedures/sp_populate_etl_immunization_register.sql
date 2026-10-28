@@ -88,7 +88,7 @@ BEGIN
     hepb_bd_within_24hr, hepb_bd_after_24hr,
     dpt_hepb_hib_1, dpt_hepb_hib_2, dpt_hepb_hib_3,
     pcv_1, pcv_2, pcv_3, rota_1, rota_2, ipv,
-    measles_1, measles_2, fully_immunized, pab,
+    measles_1, measles_2, fully_immunized, fully_immunized_date, pab,
     date_created, date_last_modified, voided
   )
   SELECT
@@ -113,11 +113,13 @@ BEGIN
     agg.rota_1, agg.rota_2,
     agg.ipv,
     agg.measles_1, agg.measles_2,
-    CASE agg.fully_immunized_coded
+    CASE CAST(SUBSTRING_INDEX(agg.fully_immunized_latest, ''|'', -1) AS UNSIGNED)
       WHEN 1065 THEN ''Yes''
       WHEN 1066 THEN ''No''
       ELSE NULL
     END                                                                      AS fully_immunized,
+    fn_local_date(STR_TO_DATE(SUBSTRING_INDEX(agg.fully_immunized_latest, ''|'', 1),
+                              ''%Y-%m-%d %H:%i:%s''))                         AS fully_immunized_date,
     CASE agg.pab_coded
       WHEN 1065 THEN ''Yes''
       WHEN 1066 THEN ''No''
@@ -148,12 +150,15 @@ BEGIN
       MAX(IF(vaccine_coded IN (36, 159701) AND seq = 2, vax_date, NULL))      AS measles_2,
       MAX(hepb_bd_within_24hr)                                                AS hepb_bd_within_24hr,
       MAX(hepb_bd_after_24hr)                                                 AS hepb_bd_after_24hr,
-      MAX(fully_immunized_coded)                                              AS fully_immunized_coded,
+      -- The latest recorded answer, as "<encounter datetime>|<answer concept>".
+      MAX(IF(fully_immunized_coded IS NULL, NULL,
+             CONCAT(DATE_FORMAT(encounter_datetime, ''%Y-%m-%d %H:%i:%s''), ''|'', fully_immunized_coded))) AS fully_immunized_latest,
       MAX(pab_coded)                                                          AS pab_coded
     FROM (
       SELECT
         e.patient_id,
         e.encounter_id,
+        MAX(e.encounter_datetime)                                     AS encounter_datetime,
         MAX(IF(o.concept_id = 984,  o.value_coded,             NULL)) AS vaccine_coded,
         MAX(IF(o.concept_id = 1410, fn_local_date(o.value_datetime),    NULL)) AS vax_date,
         MAX(IF(o.concept_id = 1418, o.value_numeric,           NULL)) AS seq,
@@ -188,7 +193,7 @@ BEGIN
         OR rota_1 IS NOT NULL OR rota_2 IS NOT NULL OR ipv IS NOT NULL
         OR measles_1 IS NOT NULL OR measles_2 IS NOT NULL
         OR hepb_bd_within_24hr IS NOT NULL OR hepb_bd_after_24hr IS NOT NULL
-        OR fully_immunized_coded IS NOT NULL
+        OR fully_immunized_latest IS NOT NULL
         OR pab_coded IS NOT NULL
   ) agg
   INNER JOIN encounter e   ON e.encounter_id = agg.first_encounter_id
