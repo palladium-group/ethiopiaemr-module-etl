@@ -23,6 +23,15 @@ BEGIN
   DECLARE c_fully_immunized INT;  -- Fully Immunized                       3071425c-…
   -- "Protected at Birth" as RECORDED on the form (coded Yes 1065 / No 1066).
   DECLARE c_pab INT;              -- Protected from neonatal tetanus at birth 164826
+  -- FDS vaccines offered by the Immunizations widget (answers of concept 984).
+  -- Their concept ids differ between tenants, so they are resolved by uuid.
+  DECLARE v_bcg     INT;  -- BCG                 14105e13-…
+  DECLARE v_bopv    INT;  -- bOPV                8adc3a84-… (dose 1-4 = OPV0-OPV3)
+  DECLARE v_penta   INT;  -- Pentavalent         5104a2b3-…
+  DECLARE v_pcv     INT;  -- PCV13               56b00f2e-…
+  DECLARE v_rota    INT;  -- Rota                daa35a06-…
+  DECLARE v_ipv     INT;  -- IPV                 802338ce-…
+  DECLARE v_measles INT;  -- Measles             249bf715-…
   SET SESSION sql_mode = '';
   SET etl_db = CONCAT(DATABASE(), '_etl');
   SET start_time = UNIX_TIMESTAMP(NOW(3)) * 1000;
@@ -32,6 +41,16 @@ BEGIN
   SELECT concept_id INTO c_hepb_bd_after   FROM concept WHERE uuid = 'a2b3c4d5-e6f7-4801-9b0c-cdef01234567' LIMIT 1;
   SELECT concept_id INTO c_fully_immunized FROM concept WHERE uuid = '3071425c-0415-2345-6789-012345abcdfa' LIMIT 1;
   SELECT concept_id INTO c_pab             FROM concept WHERE uuid = '164826AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO v_bcg     FROM concept WHERE uuid = '14105e13-ed04-4d92-b2ee-7a9131bc6da2' LIMIT 1;
+  SELECT concept_id INTO v_bopv    FROM concept WHERE uuid = '8adc3a84-35f3-4168-8435-2f29e0dfd71c' LIMIT 1;
+  SELECT concept_id INTO v_penta   FROM concept WHERE uuid = '5104a2b3-4be6-4eca-ae31-cac39228b1ef' LIMIT 1;
+  SELECT concept_id INTO v_pcv     FROM concept WHERE uuid = '56b00f2e-0108-4d3e-b726-a3c062691da4' LIMIT 1;
+  SELECT concept_id INTO v_rota    FROM concept WHERE uuid = 'daa35a06-5d4c-4144-89fb-183ba1d8b571' LIMIT 1;
+  SELECT concept_id INTO v_ipv     FROM concept WHERE uuid = '802338ce-717e-4547-857c-b4bb65b34a65' LIMIT 1;
+  SELECT concept_id INTO v_measles FROM concept WHERE uuid = '249bf715-1ed8-47fc-873e-160ac8545b1e' LIMIT 1;
+  SET v_bcg = IFNULL(v_bcg, 0), v_bopv = IFNULL(v_bopv, 0), v_penta = IFNULL(v_penta, 0),
+      v_pcv = IFNULL(v_pcv, 0), v_rota = IFNULL(v_rota, 0), v_ipv = IFNULL(v_ipv, 0),
+      v_measles = IFNULL(v_measles, 0);
   -- A tenant whose dictionary lacks these concepts simply gets NULL columns
   -- (IFNULL(...,0) below never matches a real concept_id), so no guard is
   -- needed here — the rest of the register must still build.
@@ -40,13 +59,8 @@ BEGIN
   --   concept 984  (IMMUNIZATIONS)      = coded vaccine type
   --   concept 1410 (VACCINATION DATE)   = date of vaccination
   --   concept 1418 (SEQUENCE NUMBER)    = dose number within series
-  -- Register-column vaccines (concept IDs used in the pivot below):
-  --   886    BCG
-  --   783    OPV / Rota (sequence distinguishes 0..3 vs 5..6)
-  --   781    DPT-HepB-Hib
-  --   1423   PCV
-  --   1422   IPV
-  --   36, 159701  Measles
+  -- Register-column vaccines are the v_* concepts above. bOPV doses 1-4 are
+  -- OPV0-OPV3 (the widget labels them Dose-0..Dose-3).
   -- Two places below must stay in sync if a vaccine is added: the inner
   -- HAVING vaccine_coded IN (...) filter and the per-column MAX(IF(...))
   -- pivot expressions.
@@ -132,22 +146,22 @@ BEGIN
     SELECT
       patient_id,
       MIN(encounter_id)                                                       AS first_encounter_id,
-      MAX(IF(vaccine_coded = 886  AND seq = 1, vax_date, NULL))               AS bcg_date,
-      MAX(IF(vaccine_coded = 783  AND seq = 1, vax_date, NULL))               AS opv_0,
-      MAX(IF(vaccine_coded = 783  AND seq = 2, vax_date, NULL))               AS opv_1,
-      MAX(IF(vaccine_coded = 783  AND seq = 3, vax_date, NULL))               AS opv_2,
-      MAX(IF(vaccine_coded = 783  AND seq = 4, vax_date, NULL))               AS opv_3,
-      MAX(IF(vaccine_coded = 781  AND seq = 1, vax_date, NULL))               AS dpt_hepb_hib_1,
-      MAX(IF(vaccine_coded = 781  AND seq = 2, vax_date, NULL))               AS dpt_hepb_hib_2,
-      MAX(IF(vaccine_coded = 781  AND seq = 3, vax_date, NULL))               AS dpt_hepb_hib_3,
-      MAX(IF(vaccine_coded = 1423 AND seq = 1, vax_date, NULL))               AS pcv_1,
-      MAX(IF(vaccine_coded = 1423 AND seq = 2, vax_date, NULL))               AS pcv_2,
-      MAX(IF(vaccine_coded = 1423 AND seq = 3, vax_date, NULL))               AS pcv_3,
-      MAX(IF(vaccine_coded = 783  AND seq = 5, vax_date, NULL))               AS rota_1,
-      MAX(IF(vaccine_coded = 783  AND seq = 6, vax_date, NULL))               AS rota_2,
-      MAX(IF(vaccine_coded = 1422 AND seq = 1, vax_date, NULL))               AS ipv,
-      MAX(IF(vaccine_coded IN (36, 159701) AND seq = 1, vax_date, NULL))      AS measles_1,
-      MAX(IF(vaccine_coded IN (36, 159701) AND seq = 2, vax_date, NULL))      AS measles_2,
+      MAX(IF(vaccine_coded = ', v_bcg, '     AND seq = 1, vax_date, NULL))  AS bcg_date,
+      MAX(IF(vaccine_coded = ', v_bopv, '    AND seq = 1, vax_date, NULL))  AS opv_0,
+      MAX(IF(vaccine_coded = ', v_bopv, '    AND seq = 2, vax_date, NULL))  AS opv_1,
+      MAX(IF(vaccine_coded = ', v_bopv, '    AND seq = 3, vax_date, NULL))  AS opv_2,
+      MAX(IF(vaccine_coded = ', v_bopv, '    AND seq = 4, vax_date, NULL))  AS opv_3,
+      MAX(IF(vaccine_coded = ', v_penta, '   AND seq = 1, vax_date, NULL))  AS dpt_hepb_hib_1,
+      MAX(IF(vaccine_coded = ', v_penta, '   AND seq = 2, vax_date, NULL))  AS dpt_hepb_hib_2,
+      MAX(IF(vaccine_coded = ', v_penta, '   AND seq = 3, vax_date, NULL))  AS dpt_hepb_hib_3,
+      MAX(IF(vaccine_coded = ', v_pcv, '     AND seq = 1, vax_date, NULL))  AS pcv_1,
+      MAX(IF(vaccine_coded = ', v_pcv, '     AND seq = 2, vax_date, NULL))  AS pcv_2,
+      MAX(IF(vaccine_coded = ', v_pcv, '     AND seq = 3, vax_date, NULL))  AS pcv_3,
+      MAX(IF(vaccine_coded = ', v_rota, '    AND seq = 1, vax_date, NULL))  AS rota_1,
+      MAX(IF(vaccine_coded = ', v_rota, '    AND seq = 2, vax_date, NULL))  AS rota_2,
+      MAX(IF(vaccine_coded = ', v_ipv, '     AND seq = 1, vax_date, NULL))  AS ipv,
+      MAX(IF(vaccine_coded = ', v_measles, ' AND seq = 1, vax_date, NULL))  AS measles_1,
+      MAX(IF(vaccine_coded = ', v_measles, ' AND seq = 2, vax_date, NULL))  AS measles_2,
       MAX(hepb_bd_within_24hr)                                                AS hepb_bd_within_24hr,
       MAX(hepb_bd_after_24hr)                                                 AS hepb_bd_after_24hr,
       -- The latest recorded answer, as "<encounter datetime>|<answer concept>".
@@ -178,8 +192,11 @@ BEGIN
              OR o.concept_id IN (', IFNULL(c_hepb_bd_within, 0), ', ', IFNULL(c_hepb_bd_after, 0), ',
                                  ', IFNULL(c_fully_immunized, 0), ', ', IFNULL(c_pab, 0), '))
         AND e.patient_id IN (SELECT patient_id FROM _imm_affected_patients)
-      GROUP BY e.patient_id, e.encounter_id
-      HAVING (vaccine_coded IN (886, 783, 781, 1423, 1422, 36, 159701) AND vax_date IS NOT NULL)
+      -- One row per dose group: the widget can save several doses in one
+      -- encounter, each as its own 1421 obs group. Flat obs have no group.
+      GROUP BY e.patient_id, e.encounter_id, o.obs_group_id
+      HAVING (vaccine_coded IN (', v_bcg, ', ', v_bopv, ', ', v_penta, ', ', v_pcv, ', ',
+                                v_rota, ', ', v_ipv, ', ', v_measles, ') AND vax_date IS NOT NULL)
           OR hepb_bd_within_24hr IS NOT NULL
           OR hepb_bd_after_24hr  IS NOT NULL
           OR fully_immunized_coded IS NOT NULL
