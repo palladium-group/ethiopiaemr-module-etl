@@ -214,4 +214,30 @@
         </sql>
     </changeSet>
 
+    <!-- ================================================================
+         6. Rebuild etl_immunization_register once after its pivot switched
+            to the FDS vaccine concepts and to one row per dose group. The
+            populate is incremental, so rows built before the upgrade keep
+            the old vaccine columns until the patient's data changes.
+            Removing the register's sync-log row makes its next sync a full
+            load. Runs once; a fresh install has no ETL schema: MARK_RAN.
+         ================================================================ -->
+    <changeSet id="ethiopiaemretl-20261112-0017-reload-immunization-register-fds" author="palladium">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM information_schema.tables
+                WHERE table_schema = CONCAT(DATABASE(), '_etl')
+                  AND table_name = 'etl_sync_log'
+            </sqlCheck>
+        </preConditions>
+        <comment>Clear the etl_immunization_register sync-log row so the next sync fully rebuilds it with the FDS vaccine columns</comment>
+        <sql>
+            SET @etl_imm_reload = CONCAT('DELETE FROM `', DATABASE(), '_etl`.etl_sync_log ',
+                                         'WHERE table_name = ''etl_immunization_register''');
+            PREPARE etl_imm_reload FROM @etl_imm_reload;
+            EXECUTE etl_imm_reload;
+            DEALLOCATE PREPARE etl_imm_reload;
+        </sql>
+    </changeSet>
+
 </databaseChangeLog>

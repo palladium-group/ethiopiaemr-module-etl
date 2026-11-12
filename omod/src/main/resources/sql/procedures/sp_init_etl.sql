@@ -655,10 +655,9 @@ BEGIN
   --    Encounters carry the type named by global property
   --    fhir2.immunizationsEncounterTypeUuid (29c02aff-… "Immunizations").
   --
-  --    This is a SEPARATE table from etl_immunization_register on purpose.
-  --    That register is fed by the AMPATH "Routine Immunization Register"
-  --    form and is pivoted row-per-patient into fixed paper-register columns;
-  --    it is left untouched. The widget stores each dose as an obs GROUP under
+  --    This is a SEPARATE table from etl_immunization_register, which is
+  --    pivoted row-per-patient into fixed paper-register columns from these
+  --    widget doses and the AMPATH register forms' flat obs. The widget stores each dose as an obs GROUP under
   --    concept 1421 IMMUNIZATION HISTORY, and one encounter may hold MANY dose
   --    groups, so a row-per-encounter pivot cannot represent it without
   --    fabricating doses.
@@ -689,6 +688,7 @@ BEGIN
     'visit_date            DATE,',
     -- dose detail
     'vaccine_concept_id    INT(11)      DEFAULT NULL,',
+    'vaccine_uuid          CHAR(38)     DEFAULT NULL,',
     'vaccine_name          VARCHAR(255) DEFAULT NULL,',
     'vaccination_date      DATE         DEFAULT NULL,',
     'dose_number           INT(11)      DEFAULT NULL,',
@@ -710,10 +710,26 @@ BEGIN
     'date_last_modified    DATETIME,',
     'voided                INT(11),',
     'INDEX(vaccination_date),',
+    'INDEX(vaccine_uuid),',
     'INDEX(patient_id),',
     'INDEX(encounter_id))',
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  -- Adds vaccine_uuid to a form table created before it existed and fills it
+  -- for the rows already loaded.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = etl_db AND table_name = 'etl_immunization_form'
+                   AND column_name = 'vaccine_uuid') THEN
+    SET @s = CONCAT('ALTER TABLE `', etl_db, '`.etl_immunization_form ',
+                    'ADD COLUMN vaccine_uuid CHAR(38) DEFAULT NULL AFTER vaccine_concept_id, ',
+                    'ADD INDEX (vaccine_uuid)');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+    SET @s = CONCAT('UPDATE `', etl_db, '`.etl_immunization_form f ',
+                    'INNER JOIN concept c ON c.concept_id = f.vaccine_concept_id ',
+                    'SET f.vaccine_uuid = c.uuid');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+  END IF;
 
   SET FOREIGN_KEY_CHECKS = 1;
 END

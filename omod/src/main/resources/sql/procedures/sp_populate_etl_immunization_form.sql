@@ -13,10 +13,9 @@ BEGIN
   -- (29c02aff-9a93-46c9-bf6f-48b552fcb1fa, "Immunizations") so the procedure
   -- follows whatever the FHIR module is actually configured to write.
   --
-  -- SEPARATE from sp_populate_etl_immunization_register on purpose: that
-  -- register is fed by the AMPATH "Routine Immunization Register" form and is
-  -- pivoted row-per-patient into fixed paper-register columns. It is left
-  -- untouched by this procedure.
+  -- SEPARATE from sp_populate_etl_immunization_register, which pivots these
+  -- doses and the AMPATH register forms' flat obs row-per-patient into fixed
+  -- paper-register columns. It is left untouched by this procedure.
   --
   -- ROW GRAIN: one row per DOSE. The widget stores each dose as an obs GROUP
   -- under concept 1421 IMMUNIZATION HISTORY, and ONE ENCOUNTER MAY HOLD MANY
@@ -26,7 +25,7 @@ BEGIN
   -- so the grain here is the obs group and obs_group_id is the primary key.
   --
   -- Group members captured (all optional except as noted):
-  --   984    IMMUNIZATIONS                 value_coded    -> vaccine_concept_id
+  --   984    IMMUNIZATIONS                 value_coded    -> vaccine_concept_id, vaccine_uuid
   --   1410   VACCINATION DATE              value_datetime -> vaccination_date
   --   1418   IMMUNIZATION SEQUENCE NUMBER  value_numeric  -> dose_number
   --   1419   VACCINE MANUFACTURER          value_text     -> manufacturer
@@ -131,7 +130,7 @@ BEGIN
   -- schema. Note literal single quotes inside are doubled ('') for CONCAT.
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_immunization_form (
     obs_group_id, patient_id, encounter_id, uuid, visit_date,
-    vaccine_concept_id, vaccine_name, vaccination_date, dose_number,
+    vaccine_concept_id, vaccine_uuid, vaccine_name, vaccination_date, dose_number,
     manufacturer, lot_number, lot_expiration_date, note,
     mrn, patient_name, dob, sex, mother_name, mother_mrn,
     woreda, kebele, house_no,
@@ -144,6 +143,7 @@ BEGIN
     d.uuid,
     fn_local_date(d.encounter_datetime)                                              AS visit_date,
     d.vaccine_concept_id,
+    vc.uuid                                                                 AS vaccine_uuid,
     vcn.name                                                                AS vaccine_name,
     d.vaccination_date,
     d.dose_number,
@@ -200,6 +200,8 @@ BEGIN
   -- non-voided preferred person_name and more than one identifier. (The
   -- per-patient registers hide this because their MAX() pivot re-collapses the
   -- duplicates; here it would violate the obs_group_id primary key.)
+  -- Concept ids of the FDS vaccines differ between tenants; the uuid does not.
+  LEFT JOIN concept vc     ON vc.concept_id = d.vaccine_concept_id
   LEFT JOIN concept_name vcn
     ON vcn.concept_name_id = (SELECT cn2.concept_name_id FROM concept_name cn2
                               WHERE cn2.concept_id = d.vaccine_concept_id AND cn2.voided = 0
