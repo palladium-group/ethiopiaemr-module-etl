@@ -13,10 +13,9 @@ BEGIN
   -- (29c02aff-9a93-46c9-bf6f-48b552fcb1fa, "Immunizations") so the procedure
   -- follows whatever the FHIR module is actually configured to write.
   --
-  -- SEPARATE from sp_populate_etl_immunization_register on purpose: that
-  -- register is fed by the AMPATH "Routine Immunization Register" form and is
-  -- pivoted row-per-patient into fixed paper-register columns. It is left
-  -- untouched by this procedure.
+  -- SEPARATE from sp_populate_etl_immunization_register, which pivots these
+  -- doses and the AMPATH register forms' flat obs row-per-patient into fixed
+  -- paper-register columns. It is left untouched by this procedure.
   --
   -- ROW GRAIN: one row per DOSE. The widget stores each dose as an obs GROUP
   -- under concept 1421 IMMUNIZATION HISTORY, and ONE ENCOUNTER MAY HOLD MANY

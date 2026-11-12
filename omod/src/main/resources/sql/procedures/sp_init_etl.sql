@@ -655,10 +655,9 @@ BEGIN
   --    Encounters carry the type named by global property
   --    fhir2.immunizationsEncounterTypeUuid (29c02aff-… "Immunizations").
   --
-  --    This is a SEPARATE table from etl_immunization_register on purpose.
-  --    That register is fed by the AMPATH "Routine Immunization Register"
-  --    form and is pivoted row-per-patient into fixed paper-register columns;
-  --    it is left untouched. The widget stores each dose as an obs GROUP under
+  --    This is a SEPARATE table from etl_immunization_register, which is
+  --    pivoted row-per-patient into fixed paper-register columns from these
+  --    widget doses and the AMPATH register forms' flat obs. The widget stores each dose as an obs GROUP under
   --    concept 1421 IMMUNIZATION HISTORY, and one encounter may hold MANY dose
   --    groups, so a row-per-encounter pivot cannot represent it without
   --    fabricating doses.

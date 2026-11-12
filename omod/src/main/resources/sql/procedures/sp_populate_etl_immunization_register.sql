@@ -55,10 +55,13 @@ BEGIN
   -- (IFNULL(...,0) below never matches a real concept_id), so no guard is
   -- needed here — the rest of the register must still build.
 
-  -- The UI immunization form creates one encounter per dose with:
+  -- Doses come from the patient-chart Immunizations widget, one 1421 obs group
+  -- per dose (an encounter may hold several), with members:
   --   concept 984  (IMMUNIZATIONS)      = coded vaccine type
   --   concept 1410 (VACCINATION DATE)   = date of vaccination
   --   concept 1418 (SEQUENCE NUMBER)    = dose number within series
+  -- The remaining columns (Hep B birth doses, Fully Immunized, PAB) are flat obs
+  -- from the AMPATH "Routine Immunization Register" and related forms.
   -- Register-column vaccines are the v_* concepts above. bOPV doses 1-4 are
   -- OPV0-OPV3 (the widget labels them Dose-0..Dose-3).
   -- Two places below must stay in sync if a vaccine is added: the inner
