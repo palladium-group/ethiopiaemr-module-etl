@@ -12,14 +12,13 @@ BEGIN
   -- A contact is one ENCOUNTER carrying a contact-number obs, so the register
   -- is one row per (patient, contact).
   --
-  -- Each register field is read from every concept that has carried it: the
-  -- concepts of the current forms and those of visits saved on earlier
-  -- versions of the card. _anc_concept maps each of those concept ids to its
-  -- field name, so the pivot below groups by field rather than by concept.
-  -- Concepts missing from a tenant's dictionary simply have no mapping row.
+  -- Some register fields are saved under a different concept on each form.
+  -- _anc_concept maps every source concept id to its register field, so the
+  -- pivot below groups by field rather than by concept. Concepts missing from a
+  -- tenant's dictionary simply have no mapping row.
   --
   -- The contact number is a coded answer. _anc_contact_answer maps each answer
-  -- to 1..8: the card's "Visit number 1".."Visit number 8 or more", and the
+  -- to 1..8: the card's "Visit number 1".."8 or more", and the
   -- Present Pregnancy form's contact schedule 12, 20, 26, 30, 34, 36, 38 and
   -- 40 weeks (the eight ANC contacts, in order).
   --
@@ -51,25 +50,21 @@ BEGIN
     field      VARCHAR(32) NOT NULL
   );
 
-  -- contact number: b9c0d1e2-… on earlier card versions, 8fa7b579-… on both current forms
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'contact_number' FROM concept WHERE uuid IN (
-    'b9c0d1e2-f3a4-4b5c-6d78-e9f0a1b2c3d4', '8fa7b579-bd65-4725-865d-b76224d4d9ec');
+    '8fa7b579-bd65-4725-865d-b76224d4d9ec');
   -- per-contact fields
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'contact_date' FROM concept WHERE uuid IN (
-    '160753AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '917e1c9e-68d8-41c1-af94-75c0fb792f0f');
+    '917e1c9e-68d8-41c1-af94-75c0fb792f0f');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'ga_current' FROM concept WHERE uuid IN (
     '1438AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
-  -- 163166 is the GA on earlier card versions; the current card uses it for the GA at the ultrasound
-  INSERT IGNORE INTO _anc_concept SELECT concept_id, 'ga_old' FROM concept WHERE uuid IN (
-    '163166AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'ultrasound' FROM concept WHERE uuid IN (
-    '166806AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'daa2270a-2d64-5891-b1ba-bbbd5834218a');
+    'daa2270a-2d64-5891-b1ba-bbbd5834218a');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'syphilis_result' FROM concept WHERE uuid IN (
-    '163626AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '904833fa-8391-4628-af7a-602ca44d6893');
+    '904833fa-8391-4628-af7a-602ca44d6893');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'syphilis_treated' FROM concept WHERE uuid IN (
-    '160733AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '159918AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+    '159918AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'hepb_result' FROM concept WHERE uuid IN (
-    '0db294ca-202b-4041-9e8a-97ba43b49fa4', '2273174b-6081-7902-2456-789123abcd32');
+    '2273174b-6081-7902-2456-789123abcd32');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'hepb_treatment' FROM concept WHERE uuid IN (
     '5cf7fb99-43f7-591a-82b6-ae74c56a2aed');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'hepb_prophylaxis' FROM concept WHERE uuid IN (
@@ -81,10 +76,9 @@ BEGIN
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'ifa' FROM concept WHERE uuid IN (
     'e4f5a6b7-c8d9-4e0f-1a23-b4c5d6e7f8a9');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'deworming' FROM concept WHERE uuid IN (
-    'a7b8c9d0-e1f2-4a3b-4c56-d7e8f9a0b1c2', '159922AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-    '79048ae7-ef66-4126-9b32-5b6846ebe0c4');
+    '159922AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '79048ae7-ef66-4126-9b32-5b6846ebe0c4');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'muac' FROM concept WHERE uuid IN (
-    '1343AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'aae2be11-0e07-497d-8e7c-a5b74fbd7cb0');
+    'aae2be11-0e07-497d-8e7c-a5b74fbd7cb0');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'next_appt' FROM concept WHERE uuid IN (
     '5096AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '7d0e2444-5413-4995-aa25-a325fab0b34b');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'action_taken' FROM concept WHERE uuid IN (
@@ -93,14 +87,13 @@ BEGIN
     'd3b5c439-e7ac-4e20-9b7c-ab5057a309ef');
   -- per-mother fields
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'lnmp' FROM concept WHERE uuid IN (
-    '166079AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'af229755-0bee-4bb8-975a-7bacd689e388');
+    'af229755-0bee-4bb8-975a-7bacd689e388');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'edd' FROM concept WHERE uuid IN (
     '5596AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'hiv_accepted' FROM concept WHERE uuid IN (
     'd9e0f1a2-b3c4-4d5e-af67-8b9c0d1e2f3a');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'hiv_result' FROM concept WHERE uuid IN (
-    '1169AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'e16fa844-c5bf-4a85-9e01-d9a2b1b7528d',
-    'a90ebc9e-53b4-4a31-bf19-c5e474efe62d');
+    'e16fa844-c5bf-4a85-9e01-d9a2b1b7528d', 'a90ebc9e-53b4-4a31-bf19-c5e474efe62d');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'target_pop_cat' FROM concept WHERE uuid IN (
     'b4222c91-c99a-420b-bfe6-b0719cd93c0a');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'hiv_posttest_counsel' FROM concept WHERE uuid IN (
@@ -110,7 +103,7 @@ BEGIN
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'known_pos_from_art' FROM concept WHERE uuid IN (
     '49e5c7c4-0d2a-5de0-b99d-d540c17eb823');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'partner_hiv_accepted' FROM concept WHERE uuid IN (
-    '161557AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '92c498f6-db8c-59df-898a-b16453a06077');
+    '92c498f6-db8c-59df-898a-b16453a06077');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'partner_hiv_result' FROM concept WHERE uuid IN (
     '02b29c2c-3635-4e09-9a52-0a06efcc11da');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'partner_linked_art' FROM concept WHERE uuid IN (
@@ -118,21 +111,20 @@ BEGIN
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'counsel_danger' FROM concept WHERE uuid IN (
     '161050AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'counsel_nutrition' FROM concept WHERE uuid IN (
-    '1380AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '2622ae78-abc0-4c02-a11e-cb7008cd9258');
+    '2622ae78-abc0-4c02-a11e-cb7008cd9258');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'counsel_ecd' FROM concept WHERE uuid IN (
     '72212441-ebde-5ea1-a98f-024341e91244');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'counsel_infant_feed' FROM concept WHERE uuid IN (
-    '10a6f4ab-3be3-45d5-aa85-680b5dc4186e', '161651AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-    '933b4fc7-a04a-4be1-9307-405ff8da4e5c');
+    '161651AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '933b4fc7-a04a-4be1-9307-405ff8da4e5c');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'counsel_fp' FROM concept WHERE uuid IN (
-    '1382AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '1859203c-8293-0123-4567-890123abcd15');
+    '1859203c-8293-0123-4567-890123abcd15');
 
-  -- Guard: the contact-number concepts anchor the incremental detection and
-  -- the per-contact rows. If neither is in the dictionary every step below
+  -- Guard: the contact-number concept anchors the incremental detection and
+  -- the per-contact rows. If it is not in the dictionary every step below
   -- would silently process zero rows, so fail fast.
   IF NOT EXISTS (SELECT 1 FROM _anc_concept WHERE field = 'contact_number') THEN
     SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_anc_register: neither contact-number concept (b9c0d1e2-f3a4-4b5c-6d78-e9f0a1b2c3d4, 8fa7b579-bd65-4725-865d-b76224d4d9ec) found in concept table';
+      SET MESSAGE_TEXT = 'sp_populate_etl_anc_register: concept uuid 8fa7b579-bd65-4725-865d-b76224d4d9ec (ANC contact number) not found in concept table';
   END IF;
 
   -- contact-number answer -> 1..8
@@ -156,8 +148,7 @@ BEGIN
   INSERT IGNORE INTO _anc_contact_answer SELECT concept_id, 7 FROM concept WHERE uuid IN (
     'c6d7e8f9-a0b1-4c2d-3e45-f6a7b8c9d0e1', '1659a251-44b6-48d7-b466-53378972a70d');
   INSERT IGNORE INTO _anc_contact_answer SELECT concept_id, 8 FROM concept WHERE uuid IN (
-    'd7e8f9a0-b1c2-4d3e-4f56-a7b8c9d0e1f2', 'e8f9a0b1-c2d3-4e4f-5a67-b8c9d0e1f2a3',
-    'a4bff9cc-d11d-44de-9bc1-cf8b41fb0341');
+    'e8f9a0b1-c2d3-4e4f-5a67-b8c9d0e1f2a3', 'a4bff9cc-d11d-44de-9bc1-cf8b41fb0341');
 
   -- Affected patients: anyone whose contact-number obs changed since
   -- last_sync. The register rows are rebuilt in full for each affected
@@ -282,10 +273,7 @@ BEGIN
         MAX(IF(k.field = ''contact_number'', ca.contact_number, NULL)) AS contact_number,
         COALESCE(MAX(IF(k.field = ''contact_date'', fn_local_date(o.value_datetime), NULL)),
                  fn_local_date(e.encounter_datetime))                 AS contact_date,
-        -- the old GA concept only counts on visits saved with the old contact-number concept
-        COALESCE(MAX(IF(k.field = ''ga_current'', FLOOR(o.value_numeric), NULL)),
-                 IF(MAX(k.field = ''contact_number'' AND cq.uuid = ''b9c0d1e2-f3a4-4b5c-6d78-e9f0a1b2c3d4'') = 1,
-                    MAX(IF(k.field = ''ga_old'', FLOOR(o.value_numeric), NULL)), NULL)) AS ga_weeks,
+        MAX(IF(k.field = ''ga_current'', FLOOR(o.value_numeric), NULL)) AS ga_weeks,
         MAX(IF(k.field = ''ultrasound'',       cn.name, NULL)) AS ultrasound_within_24w,
         MAX(IF(k.field = ''syphilis_result'',  cn.name, NULL)) AS syphilis_result,
         MAX(IF(k.field = ''syphilis_treated'', cn.name, NULL)) AS syphilis_treated,
@@ -306,7 +294,6 @@ BEGIN
       FROM encounter e
       INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
       INNER JOIN _anc_concept k ON k.concept_id = o.concept_id
-      INNER JOIN concept cq ON cq.concept_id = o.concept_id
       LEFT JOIN _anc_contact_answer ca ON ca.answer_id = o.value_coded
       LEFT JOIN concept_name cn ON cn.concept_id = o.value_coded AND cn.voided = 0 AND cn.locale = ''en'' AND cn.concept_name_type = ''FULLY_SPECIFIED''
       WHERE e.voided = 0
