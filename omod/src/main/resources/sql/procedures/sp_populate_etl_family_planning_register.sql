@@ -13,6 +13,10 @@ BEGIN
   -- Concepts are resolved from uuid -> concept_id at runtime to avoid hardcoding
   -- numeric ids that may differ per tenant dictionary.
   --
+  -- Where the form moved a question or answer to a new concept, both the old
+  -- and the new concept are read (the *2 variables), so visits saved before
+  -- and after the change land in the same column.
+  --
   -- Affected-encounter detection is scoped to encounter.form_id of the Family
   -- Planning Register form so a shared concept reused on another form cannot leak
   -- non-FP encounters into the register. mrn and the provider signature are
@@ -39,13 +43,16 @@ BEGIN
   DECLARE c_hiv_offered   INT;  -- HIV Test Offered          164163
   DECLARE c_hiv_performed INT;  -- HIV Test Performed        164401
   DECLARE c_hiv_result    INT;  -- HIV Result                1396
-  DECLARE c_hiv_counsel   INT;  -- HIV Specific Counseling   164177
+  DECLARE c_hiv_counsel   INT;  -- HIV Specific Counseling   164177 (older visits)
+  DECLARE c_hiv_counsel2  INT;  -- HIV Specific Counseling   95c36e45-… (current form)
   DECLARE c_hiv_linked    INT;  -- HIV Positive Linked ART   164849
   DECLARE c_target_pop    INT;  -- Target Population Category 4f8a2b1c-…
-  DECLARE c_tt_checked    INT;  -- Tt Status Checked         163522
+  DECLARE c_tt_checked    INT;  -- Tt Status Checked         163522 (older visits)
+  DECLARE c_tt_checked2   INT;  -- Tt Status Checked         cd3336af-… (current form)
   DECLARE c_contra_iucd   INT;  -- Contraindication for IUCD b8c9d0e1-…
   DECLARE c_visit_num     INT;  -- Visit Number              164812
-  DECLARE c_contraceptive INT;  -- Contraceptive Provided    374
+  DECLARE c_contraceptive INT;  -- Contraceptive Provided    374 (older visits)
+  DECLARE c_contraceptive2 INT; -- Contraceptive Provided    3b96324b-… (current form)
   DECLARE c_appt_date     INT;  -- Appointment Date          5096
   DECLARE c_remark        INT;  -- Remark                    160632
   -- specific answer concepts for the coded columns
@@ -59,18 +66,22 @@ BEGIN
   DECLARE a_ldd           INT;  -- Long Distance Drivers          162198
   DECLARE a_mobile        INT;  -- Mobile/Daily Laborers          7e9f1a2b-…
   DECLARE a_prisoner      INT;  -- Prisoners                      162277
-  DECLARE a_ovc           INT;  -- OVC                            1174
-  DECLARE a_child_plhiv   INT;  -- Children of PLHIV              1393
+  DECLARE a_ovc           INT;  -- OVC                            1174 (older visits)
+  DECLARE a_ovc2          INT;  -- OVC                            9647586e-… (current form)
+  DECLARE a_child_plhiv   INT;  -- Children of PLHIV              1393 (older visits)
+  DECLARE a_child_plhiv2  INT;  -- Children of PLHIV              0758697f-… (current form)
   DECLARE a_partner_plhiv INT;  -- Partner of PLHIV               8f0a2b3c-…
   DECLARE a_other_marps   INT;  -- Other Marps                    9a1b3c4d-…
   DECLARE a_general       INT;  -- General Population             0b2c4d5e-…
   -- contraceptive answer concepts
   DECLARE a_mac           INT;  -- Male Condom              164813
   DECLARE a_fec           INT;  -- Female Condom            164814
-  DECLARE a_oc            INT;  -- Oral Contraceptive      5274
+  DECLARE a_oc            INT;  -- Oral Contraceptive      5274 (older visits)
+  DECLARE a_oc2           INT;  -- Oral Contraceptive      780 (current form)
   DECLARE a_ec            INT;  -- Emergency Contraception 160570
   DECLARE a_inj           INT;  -- Injectable              5279
-  DECLARE a_implanon      INT;  -- Implanon                76022
+  DECLARE a_implanon      INT;  -- Implanon                76022 (older visits)
+  DECLARE a_implanon2     INT;  -- Implanon (Etonogestrel) 7729b519-… (current form)
   DECLARE a_iucd          INT;  -- IUCD                    5275
   DECLARE a_tl            INT;  -- Tubal Ligation          1472
   DECLARE a_vas           INT;  -- Vasectomy               1489
@@ -92,12 +103,15 @@ BEGIN
   SELECT concept_id INTO c_hiv_performed FROM concept WHERE uuid = '164401AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_hiv_result    FROM concept WHERE uuid = '1396AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_hiv_counsel   FROM concept WHERE uuid = '164177AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_hiv_counsel2  FROM concept WHERE uuid = '95c36e45-f734-4a0a-9eb8-b1e14cd79ee7' LIMIT 1;
   SELECT concept_id INTO c_hiv_linked    FROM concept WHERE uuid = '164849AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_target_pop    FROM concept WHERE uuid = '4f8a2b1c-3d5e-4567-8901-234567890abc' LIMIT 1;
   SELECT concept_id INTO c_tt_checked    FROM concept WHERE uuid = '163522AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_tt_checked2   FROM concept WHERE uuid = 'cd3336af-8aa6-4a3a-a79d-bbbb84b2247c' LIMIT 1;
   SELECT concept_id INTO c_contra_iucd   FROM concept WHERE uuid = 'b8c9d0e1-f2a3-4b5c-6d7e-8f9a0b1c2d3e' LIMIT 1;
   SELECT concept_id INTO c_visit_num     FROM concept WHERE uuid = '164812AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_contraceptive FROM concept WHERE uuid = '374AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_contraceptive2 FROM concept WHERE uuid = '3b96324b-c6e9-4361-9709-9f7f25f7c131' LIMIT 1;
   SELECT concept_id INTO c_appt_date     FROM concept WHERE uuid = '5096AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_remark        FROM concept WHERE uuid = '160632AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
 
@@ -127,16 +141,20 @@ BEGIN
   SELECT concept_id INTO a_mobile        FROM concept WHERE uuid = '7e9f1a2b-4c6d-5678-9012-345678901de0' LIMIT 1;
   SELECT concept_id INTO a_prisoner      FROM concept WHERE uuid = '162277AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_ovc           FROM concept WHERE uuid = '1174AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_ovc2          FROM concept WHERE uuid = '9647586e-1081-901m-6345-7ef89abcdef0' LIMIT 1;
   SELECT concept_id INTO a_child_plhiv   FROM concept WHERE uuid = '1393AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_child_plhiv2  FROM concept WHERE uuid = '0758697f-2192-012n-7456-8ef9abcdef01' LIMIT 1;
   SELECT concept_id INTO a_partner_plhiv FROM concept WHERE uuid = '8f0a2b3c-5d7e-6789-0123-456789012e0a' LIMIT 1;
   SELECT concept_id INTO a_other_marps   FROM concept WHERE uuid = '9a1b3c4d-6e8f-7890-1234-567890123f0a' LIMIT 1;
   SELECT concept_id INTO a_general       FROM concept WHERE uuid = '0b2c4d5e-7f9a-8901-2345-678901234a0b' LIMIT 1;
   SELECT concept_id INTO a_mac           FROM concept WHERE uuid = '164813AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_fec           FROM concept WHERE uuid = '164814AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_oc            FROM concept WHERE uuid = '5274AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_oc2           FROM concept WHERE uuid = '780AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_ec            FROM concept WHERE uuid = '160570AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_inj           FROM concept WHERE uuid = '5279AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_implanon      FROM concept WHERE uuid = '76022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_implanon2     FROM concept WHERE uuid = '7729b519-63d1-4f26-9fb7-5333c4e8970c' LIMIT 1;
   SELECT concept_id INTO a_iucd          FROM concept WHERE uuid = '5275AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_tl            FROM concept WHERE uuid = '1472AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_vas           FROM concept WHERE uuid = '1489AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
@@ -156,12 +174,15 @@ BEGIN
   SET c_hiv_performed = IFNULL(c_hiv_performed, -1);
   SET c_hiv_result    = IFNULL(c_hiv_result, -1);
   SET c_hiv_counsel   = IFNULL(c_hiv_counsel, -1);
+  SET c_hiv_counsel2  = IFNULL(c_hiv_counsel2, -1);
   SET c_hiv_linked    = IFNULL(c_hiv_linked, -1);
   SET c_target_pop    = IFNULL(c_target_pop, -1);
   SET c_tt_checked    = IFNULL(c_tt_checked, -1);
+  SET c_tt_checked2   = IFNULL(c_tt_checked2, -1);
   SET c_contra_iucd   = IFNULL(c_contra_iucd, -1);
   SET c_visit_num     = IFNULL(c_visit_num, -1);
   SET c_contraceptive = IFNULL(c_contraceptive, -1);
+  SET c_contraceptive2 = IFNULL(c_contraceptive2, -1);
   SET c_appt_date     = IFNULL(c_appt_date, -1);
   SET c_remark        = IFNULL(c_remark, -1);
   SET a_new           = IFNULL(a_new, -1);
@@ -174,16 +195,20 @@ BEGIN
   SET a_mobile        = IFNULL(a_mobile, -1);
   SET a_prisoner      = IFNULL(a_prisoner, -1);
   SET a_ovc           = IFNULL(a_ovc, -1);
+  SET a_ovc2          = IFNULL(a_ovc2, -1);
   SET a_child_plhiv   = IFNULL(a_child_plhiv, -1);
+  SET a_child_plhiv2  = IFNULL(a_child_plhiv2, -1);
   SET a_partner_plhiv = IFNULL(a_partner_plhiv, -1);
   SET a_other_marps   = IFNULL(a_other_marps, -1);
   SET a_general       = IFNULL(a_general, -1);
   SET a_mac           = IFNULL(a_mac, -1);
   SET a_fec           = IFNULL(a_fec, -1);
   SET a_oc            = IFNULL(a_oc, -1);
+  SET a_oc2           = IFNULL(a_oc2, -1);
   SET a_ec            = IFNULL(a_ec, -1);
   SET a_inj           = IFNULL(a_inj, -1);
   SET a_implanon      = IFNULL(a_implanon, -1);
+  SET a_implanon2     = IFNULL(a_implanon2, -1);
   SET a_iucd          = IFNULL(a_iucd, -1);
   SET a_tl            = IFNULL(a_tl, -1);
   SET a_vas           = IFNULL(a_vas, -1);
@@ -269,7 +294,7 @@ BEGIN
         MAX(IF(o.concept_id = ', c_hiv_performed, ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS hiv_test_performed,
         MAX(IF(o.concept_id = ', c_hiv_result, ' AND o.value_coded = ', a_pos, ', ''P'',
             IF(o.concept_id = ', c_hiv_result, ' AND o.value_coded = ', a_neg, ', ''N'', NULL))) AS hiv_result,
-        MAX(IF(o.concept_id = ', c_hiv_counsel, ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS hiv_counsel_offered,
+        MAX(IF(o.concept_id IN (', c_hiv_counsel, ', ', c_hiv_counsel2, ') AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS hiv_counsel_offered,
         MAX(IF(o.concept_id = ', c_hiv_linked,  ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS hiv_pos_linked_art,
         MAX(
           CASE WHEN o.concept_id = ', c_target_pop, ' THEN
@@ -279,24 +304,28 @@ BEGIN
               WHEN ', a_mobile,        ' THEN ''C''
               WHEN ', a_prisoner,      ' THEN ''D''
               WHEN ', a_ovc,           ' THEN ''E''
+              WHEN ', a_ovc2,          ' THEN ''E''
               WHEN ', a_child_plhiv,   ' THEN ''F''
+              WHEN ', a_child_plhiv2,  ' THEN ''F''
               WHEN ', a_partner_plhiv, ' THEN ''G''
               WHEN ', a_other_marps,   ' THEN ''H''
               WHEN ', a_general,       ' THEN ''I''
               ELSE NULL END
           ELSE NULL END) AS target_pop_cat,
-        MAX(IF(o.concept_id = ', c_tt_checked,  ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS td_status_checked,
+        MAX(IF(o.concept_id IN (', c_tt_checked, ', ', c_tt_checked2, ') AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS td_status_checked,
         MAX(IF(o.concept_id = ', c_contra_iucd, ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS contraindication_iucd,
         MAX(IF(o.concept_id = ', c_visit_num, ', FLOOR(o.value_numeric), NULL)) AS visit_number,
         MAX(
-          CASE WHEN o.concept_id = ', c_contraceptive, ' THEN
+          CASE WHEN o.concept_id IN (', c_contraceptive, ', ', c_contraceptive2, ') THEN
             CASE o.value_coded
               WHEN ', a_mac,          ' THEN ''MaC''
               WHEN ', a_fec,          ' THEN ''FeC''
               WHEN ', a_oc,           ' THEN ''OC''
+              WHEN ', a_oc2,          ' THEN ''OC''
               WHEN ', a_ec,           ' THEN ''EC''
               WHEN ', a_inj,          ' THEN ''Inj''
               WHEN ', a_implanon,     ' THEN ''Imp''
+              WHEN ', a_implanon2,    ' THEN ''Imp''
               WHEN ', a_iucd,         ' THEN ''IUCD''
               WHEN ', a_tl,           ' THEN ''TL''
               WHEN ', a_vas,          ' THEN ''V''
