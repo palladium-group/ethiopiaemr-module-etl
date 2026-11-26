@@ -39,13 +39,13 @@ BEGIN
   DECLARE c_hiv_offered   INT;  -- HIV Test Offered          164163
   DECLARE c_hiv_performed INT;  -- HIV Test Performed        164401
   DECLARE c_hiv_result    INT;  -- HIV Result                1396
-  DECLARE c_hiv_counsel   INT;  -- HIV Specific Counseling   164177
+  DECLARE c_hiv_counsel   INT;  -- HIV Specific Counseling   95c36e45-…
   DECLARE c_hiv_linked    INT;  -- HIV Positive Linked ART   164849
   DECLARE c_target_pop    INT;  -- Target Population Category 4f8a2b1c-…
-  DECLARE c_tt_checked    INT;  -- Tt Status Checked         163522
+  DECLARE c_tt_checked    INT;  -- Tt Status Checked         cd3336af-…
   DECLARE c_contra_iucd   INT;  -- Contraindication for IUCD b8c9d0e1-…
   DECLARE c_visit_num     INT;  -- Visit Number              164812
-  DECLARE c_contraceptive INT;  -- Contraceptive Provided    374
+  DECLARE c_contraceptive INT;  -- Contraceptive Provided    3b96324b-…
   DECLARE c_appt_date     INT;  -- Appointment Date          5096
   DECLARE c_remark        INT;  -- Remark                    160632
   -- specific answer concepts for the coded columns
@@ -59,18 +59,18 @@ BEGIN
   DECLARE a_ldd           INT;  -- Long Distance Drivers          162198
   DECLARE a_mobile        INT;  -- Mobile/Daily Laborers          7e9f1a2b-…
   DECLARE a_prisoner      INT;  -- Prisoners                      162277
-  DECLARE a_ovc           INT;  -- OVC                            1174
-  DECLARE a_child_plhiv   INT;  -- Children of PLHIV              1393
+  DECLARE a_ovc           INT;  -- OVC                            9647586e-…
+  DECLARE a_child_plhiv   INT;  -- Children of PLHIV              0758697f-…
   DECLARE a_partner_plhiv INT;  -- Partner of PLHIV               8f0a2b3c-…
   DECLARE a_other_marps   INT;  -- Other Marps                    9a1b3c4d-…
   DECLARE a_general       INT;  -- General Population             0b2c4d5e-…
   -- contraceptive answer concepts
   DECLARE a_mac           INT;  -- Male Condom              164813
   DECLARE a_fec           INT;  -- Female Condom            164814
-  DECLARE a_oc            INT;  -- Oral Contraceptive      5274
+  DECLARE a_oc            INT;  -- Oral Contraceptive      780
   DECLARE a_ec            INT;  -- Emergency Contraception 160570
   DECLARE a_inj           INT;  -- Injectable              5279
-  DECLARE a_implanon      INT;  -- Implanon                76022
+  DECLARE a_implanon      INT;  -- Implanon (Etonogestrel) 7729b519-…
   DECLARE a_iucd          INT;  -- IUCD                    5275
   DECLARE a_tl            INT;  -- Tubal Ligation          1472
   DECLARE a_vas           INT;  -- Vasectomy               1489
@@ -91,13 +91,13 @@ BEGIN
   SELECT concept_id INTO c_hiv_offered   FROM concept WHERE uuid = '164163AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_hiv_performed FROM concept WHERE uuid = '164401AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_hiv_result    FROM concept WHERE uuid = '1396AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO c_hiv_counsel   FROM concept WHERE uuid = '164177AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_hiv_counsel   FROM concept WHERE uuid = '95c36e45-f734-4a0a-9eb8-b1e14cd79ee7' LIMIT 1;
   SELECT concept_id INTO c_hiv_linked    FROM concept WHERE uuid = '164849AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_target_pop    FROM concept WHERE uuid = '4f8a2b1c-3d5e-4567-8901-234567890abc' LIMIT 1;
-  SELECT concept_id INTO c_tt_checked    FROM concept WHERE uuid = '163522AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_tt_checked    FROM concept WHERE uuid = 'cd3336af-8aa6-4a3a-a79d-bbbb84b2247c' LIMIT 1;
   SELECT concept_id INTO c_contra_iucd   FROM concept WHERE uuid = 'b8c9d0e1-f2a3-4b5c-6d7e-8f9a0b1c2d3e' LIMIT 1;
   SELECT concept_id INTO c_visit_num     FROM concept WHERE uuid = '164812AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO c_contraceptive FROM concept WHERE uuid = '374AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_contraceptive FROM concept WHERE uuid = '3b96324b-c6e9-4361-9709-9f7f25f7c131' LIMIT 1;
   SELECT concept_id INTO c_appt_date     FROM concept WHERE uuid = '5096AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_remark        FROM concept WHERE uuid = '160632AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
 
@@ -126,17 +126,17 @@ BEGIN
   SELECT concept_id INTO a_ldd           FROM concept WHERE uuid = '162198AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_mobile        FROM concept WHERE uuid = '7e9f1a2b-4c6d-5678-9012-345678901de0' LIMIT 1;
   SELECT concept_id INTO a_prisoner      FROM concept WHERE uuid = '162277AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO a_ovc           FROM concept WHERE uuid = '1174AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO a_child_plhiv   FROM concept WHERE uuid = '1393AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_ovc           FROM concept WHERE uuid = '9647586e-1081-901m-6345-7ef89abcdef0' LIMIT 1;
+  SELECT concept_id INTO a_child_plhiv   FROM concept WHERE uuid = '0758697f-2192-012n-7456-8ef9abcdef01' LIMIT 1;
   SELECT concept_id INTO a_partner_plhiv FROM concept WHERE uuid = '8f0a2b3c-5d7e-6789-0123-456789012e0a' LIMIT 1;
   SELECT concept_id INTO a_other_marps   FROM concept WHERE uuid = '9a1b3c4d-6e8f-7890-1234-567890123f0a' LIMIT 1;
   SELECT concept_id INTO a_general       FROM concept WHERE uuid = '0b2c4d5e-7f9a-8901-2345-678901234a0b' LIMIT 1;
   SELECT concept_id INTO a_mac           FROM concept WHERE uuid = '164813AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_fec           FROM concept WHERE uuid = '164814AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO a_oc            FROM concept WHERE uuid = '5274AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_oc            FROM concept WHERE uuid = '780AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_ec            FROM concept WHERE uuid = '160570AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_inj           FROM concept WHERE uuid = '5279AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO a_implanon      FROM concept WHERE uuid = '76022AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_implanon      FROM concept WHERE uuid = '7729b519-63d1-4f26-9fb7-5333c4e8970c' LIMIT 1;
   SELECT concept_id INTO a_iucd          FROM concept WHERE uuid = '5275AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_tl            FROM concept WHERE uuid = '1472AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_vas           FROM concept WHERE uuid = '1489AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
