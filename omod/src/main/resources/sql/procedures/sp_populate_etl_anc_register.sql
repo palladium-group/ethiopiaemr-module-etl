@@ -22,6 +22,12 @@ BEGIN
   -- Present Pregnancy form's contact schedule 12, 20, 26, 30, 34, 36, 38 and
   -- 40 weeks (the eight ANC contacts, in order).
   --
+  -- Coded answers are written as the paper register's codes: test results
+  -- R / NR (ND when the test was not done) for syphilis and hepatitis B, P / N
+  -- for HIV and partner HIV, and the target population as A..I (the same
+  -- legend as the family planning registers). Other coded fields keep the
+  -- answer name (Yes / No).
+  --
   -- Per-contact obs come from the contact's own encounter. Per-mother fields
   -- (lnmp, edd, and the HIV/counseling block) are denormalized onto every
   -- contact row via MAX(...) across the patient's encounters on the two ANC
@@ -61,8 +67,12 @@ BEGIN
     'daa2270a-2d64-5891-b1ba-bbbd5834218a');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'syphilis_result' FROM concept WHERE uuid IN (
     '904833fa-8391-4628-af7a-602ca44d6893');
+  INSERT IGNORE INTO _anc_concept SELECT concept_id, 'syphilis_tested' FROM concept WHERE uuid IN (
+    '164801AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'syphilis_treated' FROM concept WHERE uuid IN (
     '159918AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+  INSERT IGNORE INTO _anc_concept SELECT concept_id, 'hepb_tested' FROM concept WHERE uuid IN (
+    '23deeb13-0761-5bae-ba73-855eae414d70');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'hepb_result' FROM concept WHERE uuid IN (
     '2273174b-6081-7902-2456-789123abcd32');
   INSERT IGNORE INTO _anc_concept SELECT concept_id, 'hepb_treatment' FROM concept WHERE uuid IN (
@@ -198,13 +208,24 @@ BEGIN
     MAX(IF(k.field = 'lnmp',                 fn_local_date(o.value_datetime), NULL)),
     MAX(IF(k.field = 'edd',                  fn_local_date(o.value_datetime), NULL)),
     MAX(IF(k.field = 'hiv_accepted',         cn.name, NULL)),
-    MAX(IF(k.field = 'hiv_result',           cn.name, NULL)),
-    MAX(IF(k.field = 'target_pop_cat',       cn.name, NULL)),
+    MAX(IF(k.field = 'hiv_result',           CASE WHEN ac.uuid IN ('1228AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '703AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA') THEN 'P' WHEN ac.uuid IN ('1229AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '664AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA') THEN 'N' END, NULL)),
+    MAX(IF(k.field = 'target_pop_cat',
+      CASE ac.uuid
+        WHEN '160579AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' THEN 'A'
+        WHEN '162198AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' THEN 'B'
+        WHEN '9ace0312-2200-40c3-ac68-93f48c132988' THEN 'C'
+        WHEN '162277AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' THEN 'D'
+        WHEN '9647586e-1081-901m-6345-7ef89abcdef0' THEN 'E'
+        WHEN '0758697f-2192-012n-7456-8ef9abcdef01' THEN 'F'
+        WHEN 'a1c83cfe-bc4d-4b81-b7b1-a594d43aa4c1' THEN 'G'
+        WHEN '9a1b3c4d-6e8f-7890-1234-567890123f0a' THEN 'H'
+        WHEN '166430AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' THEN 'I'
+      END, NULL)),
     MAX(IF(k.field = 'hiv_posttest_counsel', cn.name, NULL)),
     MAX(IF(k.field = 'linked_pmtct',         cn.name, NULL)),
     MAX(IF(k.field = 'known_pos_from_art',   cn.name, NULL)),
     MAX(IF(k.field = 'partner_hiv_accepted', cn.name, NULL)),
-    MAX(IF(k.field = 'partner_hiv_result',   cn.name, NULL)),
+    MAX(IF(k.field = 'partner_hiv_result',   CASE WHEN ac.uuid IN ('1228AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '703AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA') THEN 'P' WHEN ac.uuid IN ('1229AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', '664AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA') THEN 'N' END, NULL)),
     MAX(IF(k.field = 'partner_linked_art',   cn.name, NULL)),
     MAX(IF(k.field = 'counsel_danger',       cn.name, NULL)),
     MAX(IF(k.field = 'counsel_nutrition',    cn.name, NULL)),
@@ -214,6 +235,7 @@ BEGIN
   FROM encounter e
   INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
   INNER JOIN _anc_concept k ON k.concept_id = o.concept_id
+  LEFT JOIN concept ac ON ac.concept_id = o.value_coded
   LEFT JOIN concept_name cn ON cn.concept_id = o.value_coded AND cn.voided = 0 AND cn.locale = 'en' AND cn.concept_name_type = 'FULLY_SPECIFIED'
   WHERE e.voided = 0
     AND e.form_id IN (f_anc_card, f_anc_sched)
@@ -275,9 +297,11 @@ BEGIN
                  fn_local_date(e.encounter_datetime))                 AS contact_date,
         MAX(IF(k.field = ''ga_current'', FLOOR(o.value_numeric), NULL)) AS ga_weeks,
         MAX(IF(k.field = ''ultrasound'',       cn.name, NULL)) AS ultrasound_within_24w,
-        MAX(IF(k.field = ''syphilis_result'',  cn.name, NULL)) AS syphilis_result,
+        COALESCE(MAX(IF(k.field = ''syphilis_result'', CASE WHEN ac.uuid IN (''1228AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'', ''703AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'') THEN ''R'' WHEN ac.uuid IN (''1229AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'', ''664AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'') THEN ''NR'' END, NULL)),
+                 IF(MAX(k.field = ''syphilis_tested'' AND ac.uuid = ''1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'') = 1, ''ND'', NULL)) AS syphilis_result,
         MAX(IF(k.field = ''syphilis_treated'', cn.name, NULL)) AS syphilis_treated,
-        MAX(IF(k.field = ''hepb_result'',      cn.name, NULL)) AS hepb_result,
+        COALESCE(MAX(IF(k.field = ''hepb_result'', CASE WHEN ac.uuid IN (''1228AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'', ''703AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'') THEN ''R'' WHEN ac.uuid IN (''1229AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'', ''664AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'') THEN ''NR'' END, NULL)),
+                 IF(MAX(k.field = ''hepb_tested'' AND ac.uuid = ''1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'') = 1, ''ND'', NULL)) AS hepb_result,
         MAX(IF(k.field = ''hepb_treatment'',   cn.name, NULL)) AS hepb_treatment,
         MAX(IF(k.field = ''hepb_prophylaxis'', cn.name, NULL)) AS hepb_prophylaxis,
         -- the dose number when recorded, else the Td answer
@@ -295,6 +319,7 @@ BEGIN
       INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
       INNER JOIN _anc_concept k ON k.concept_id = o.concept_id
       LEFT JOIN _anc_contact_answer ca ON ca.answer_id = o.value_coded
+      LEFT JOIN concept ac ON ac.concept_id = o.value_coded
       LEFT JOIN concept_name cn ON cn.concept_id = o.value_coded AND cn.voided = 0 AND cn.locale = ''en'' AND cn.concept_name_type = ''FULLY_SPECIFIED''
       WHERE e.voided = 0
         AND e.patient_id IN (SELECT patient_id FROM _anc_affected_patients)
