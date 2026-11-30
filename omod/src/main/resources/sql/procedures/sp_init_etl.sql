@@ -726,5 +726,37 @@ BEGIN
     PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
   END IF;
 
+  -- 14. etl_central_triage (full current shape) --------------------------
+  --    One row per non-voided "Central Triage Form" encounter (form uuid
+  --    ff723d59-0650-4b84-858d-c1045b690683): the BP, RBS and referral
+  --    answers, with the patient's sex and date of birth.
+  --      5085  Systolic BP          numeric -> systolic_bp
+  --      5086  Diastolic BP         numeric -> diastolic_bp
+  --      887   RBS (mg/dl)          numeric -> rbs
+  --      c371c980 Known hypertensive Yes/No -> known_hypertensive
+  --      9cc79344 Eligible for DM screening Yes/No -> dm_eligible
+  --      58900112 Was the patient referred Yes/No -> was_referred
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_central_triage (',
+    'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'uuid                  CHAR(38),',
+    'visit_date            DATE,',
+    'location_id           INT(11)      DEFAULT NULL,',
+    'sex                   VARCHAR(10)  DEFAULT NULL,',
+    'dob                   DATE         DEFAULT NULL,',
+    'systolic_bp           DOUBLE       DEFAULT NULL,',
+    'diastolic_bp          DOUBLE       DEFAULT NULL,',
+    'rbs                   DOUBLE       DEFAULT NULL,',
+    'known_hypertensive    VARCHAR(10)  DEFAULT NULL,',
+    'dm_eligible           VARCHAR(10)  DEFAULT NULL,',
+    'was_referred          VARCHAR(10)  DEFAULT NULL,',
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(visit_date),',
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END

@@ -1,0 +1,129 @@
+CREATE PROCEDURE sp_populate_etl_central_triage(IN last_sync DATETIME)
+BEGIN
+  -- Fills etl_central_triage in the per-tenant ETL schema
+  -- CONCAT(DATABASE(), '_etl') with one row per non-voided "Central Triage
+  -- Form" encounter (uuid ff723d59-0650-4b84-858d-c1045b690683).
+  --
+  -- Rebuilds every Central Triage encounter whose encounter, obs or patient
+  -- changed since last_sync (all encounters when last_sync is NULL): its row
+  -- is deleted, then re-inserted unless the encounter or patient is voided.
+  DECLARE start_time BIGINT;
+  DECLARE rows_affected INT DEFAULT 0;
+  DECLARE etl_db VARCHAR(64);
+  DECLARE c_form          INT;  -- Central Triage Form ff723d59-…
+  DECLARE c_sbp           INT;  -- Systolic BP 5085
+  DECLARE c_dbp           INT;  -- Diastolic BP 5086
+  DECLARE c_rbs           INT;  -- RBS 887
+  DECLARE c_known_htn     INT;  -- Is the patient a known hypertensive? c371c980-…
+  DECLARE c_dm_eligible   INT;  -- Eligible for DM screening? 9cc79344-…
+  DECLARE c_was_referred  INT;  -- Was the patient referred? 58900112-…
+  DECLARE c_yes           INT;  -- Yes 1065
+  DECLARE c_no            INT;  -- No 1066
+
+  SET SESSION sql_mode = '';
+  SET etl_db = CONCAT(DATABASE(), '_etl');
+  SET start_time = UNIX_TIMESTAMP(NOW(3)) * 1000;
+  SELECT "Processing Central Triage", CONCAT("Time: ", NOW());
+
+  SELECT form_id INTO c_form FROM form WHERE uuid = 'ff723d59-0650-4b84-858d-c1045b690683' LIMIT 1;
+
+  SELECT concept_id INTO c_sbp          FROM concept WHERE uuid = '5085AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_dbp          FROM concept WHERE uuid = '5086AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_rbs          FROM concept WHERE uuid = '887AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_known_htn    FROM concept WHERE uuid = 'c371c980-1bca-409b-a2e6-63dea754765e' LIMIT 1;
+  SELECT concept_id INTO c_dm_eligible  FROM concept WHERE uuid = '9cc79344-33af-5936-a99e-c742e7bd995b' LIMIT 1;
+  SELECT concept_id INTO c_was_referred FROM concept WHERE uuid = '58900112-2334-0126-4560-2345f0123456' LIMIT 1;
+  SELECT concept_id INTO c_yes          FROM concept WHERE uuid = '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_no           FROM concept WHERE uuid = '1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+
+  IF c_form IS NULL THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'sp_populate_etl_central_triage: form uuid ff723d59-0650-4b84-858d-c1045b690683 (Central Triage Form) not found in form table';
+  END IF;
+
+  -- A concept missing from this tenant's dictionary becomes -1, which matches
+  -- no obs, so its column stays NULL.
+  SET c_sbp          = IFNULL(c_sbp, -1);
+  SET c_dbp          = IFNULL(c_dbp, -1);
+  SET c_rbs          = IFNULL(c_rbs, -1);
+  SET c_known_htn    = IFNULL(c_known_htn, -1);
+  SET c_dm_eligible  = IFNULL(c_dm_eligible, -1);
+  SET c_was_referred = IFNULL(c_was_referred, -1);
+  SET c_yes          = IFNULL(c_yes, -1);
+  SET c_no           = IFNULL(c_no, -1);
+
+  -- Central Triage encounters to rebuild.
+  DROP TEMPORARY TABLE IF EXISTS _ct_affected_encounters;
+  CREATE TEMPORARY TABLE _ct_affected_encounters (encounter_id INT(11) PRIMARY KEY);
+
+  INSERT INTO _ct_affected_encounters (encounter_id)
+  SELECT DISTINCT e.encounter_id
+  FROM encounter e
+  LEFT JOIN obs o    ON o.encounter_id = e.encounter_id
+  LEFT JOIN person p ON p.person_id = e.patient_id
+  WHERE e.form_id = c_form
+    AND (last_sync IS NULL
+         OR e.date_created >= last_sync
+         OR e.date_changed >= last_sync
+         OR e.date_voided  >= last_sync
+         OR o.date_created >= last_sync
+         OR o.date_voided  >= last_sync
+         OR p.date_changed >= last_sync
+         OR p.date_voided  >= last_sync);
+
+  SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_central_triage r ',
+                  'INNER JOIN _ct_affected_encounters a ON a.encounter_id = r.encounter_id');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_central_triage (
+    encounter_id, patient_id, uuid, visit_date, location_id, sex, dob,
+    systolic_bp, diastolic_bp, rbs,
+    known_hypertensive, dm_eligible, was_referred,
+    date_created, date_last_modified, voided
+  )
+  SELECT
+    e.encounter_id,
+    e.patient_id,
+    e.uuid,
+    fn_local_date(e.encounter_datetime) AS visit_date,
+    e.location_id,
+    p.gender                            AS sex,
+    p.birthdate                         AS dob,
+    MAX(IF(o.concept_id = ', c_sbp, ', o.value_numeric, NULL)) AS systolic_bp,
+    MAX(IF(o.concept_id = ', c_dbp, ', o.value_numeric, NULL)) AS diastolic_bp,
+    MAX(IF(o.concept_id = ', c_rbs, ', o.value_numeric, NULL)) AS rbs,
+    MAX(IF(o.concept_id = ', c_known_htn, ',
+           CASE o.value_coded WHEN ', c_yes, ' THEN ''Yes'' WHEN ', c_no, ' THEN ''No'' END, NULL)) AS known_hypertensive,
+    MAX(IF(o.concept_id = ', c_dm_eligible, ',
+           CASE o.value_coded WHEN ', c_yes, ' THEN ''Yes'' WHEN ', c_no, ' THEN ''No'' END, NULL)) AS dm_eligible,
+    MAX(IF(o.concept_id = ', c_was_referred, ',
+           CASE o.value_coded WHEN ', c_yes, ' THEN ''Yes'' WHEN ', c_no, ' THEN ''No'' END, NULL)) AS was_referred,
+    e.date_created,
+    IF(e.date_changed IS NULL OR e.date_changed = e.date_created, NULL, e.date_changed) AS date_last_modified,
+    0 AS voided
+  FROM encounter e
+  INNER JOIN _ct_affected_encounters a ON a.encounter_id = e.encounter_id
+  INNER JOIN person p ON p.person_id = e.patient_id AND p.voided = 0
+  LEFT JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
+                 AND o.concept_id IN (', c_sbp, ', ', c_dbp, ', ', c_rbs, ', ',
+                                         c_known_htn, ', ', c_dm_eligible, ', ', c_was_referred, ')
+  WHERE e.voided = 0
+    AND e.form_id = ', c_form, '
+  GROUP BY e.encounter_id');
+  PREPARE st FROM @s; EXECUTE st;
+  SET rows_affected = ROW_COUNT();
+  DEALLOCATE PREPARE st;
+
+  DROP TEMPORARY TABLE IF EXISTS _ct_affected_encounters;
+
+  SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_sync_log ',
+    '(table_name, sync_status, last_sync, duration_ms, records_processed) ',
+    'VALUES (''etl_central_triage'', ''success'', NOW(), ',
+    (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
+    'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
+    'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
+    'records_processed = ', rows_affected);
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  SELECT "Completed Central Triage", CONCAT("Time: ", NOW());
+END
