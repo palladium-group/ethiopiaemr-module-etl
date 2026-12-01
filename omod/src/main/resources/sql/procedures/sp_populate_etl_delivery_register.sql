@@ -1,5 +1,5 @@
 CREATE PROCEDURE sp_populate_etl_delivery_register(IN last_sync DATETIME)
-BEGIN
+proc: BEGIN
   -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
   -- target table is referenced via dynamic SQL because the schema name is
   -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
@@ -119,20 +119,20 @@ BEGIN
   SELECT concept_id INTO c_remark        FROM concept WHERE uuid = '161011AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_delivered_by  FROM concept WHERE uuid = 'c5f9623a-59c3-4d23-a236-47cb6b0563e2' LIMIT 1;
 
-  -- Guard: the delivery-datetime concept is a core, always-present field on the
-  -- form and anchors the affected-encounter detection. If absent the form is not
-  -- installed; fail fast rather than silently building zero rows.
-  IF c_delivery_dt IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_delivery_register: concept uuid 7a1b2c3d-4e5f-6789-0123-456789abcde0 (Date and Time of Birth) not found in concept table';
-  END IF;
-
   -- Guard: the register is scoped to the Delivery Summary form so a shared
   -- concept reused on another form/encounter type cannot leak non-delivery
-  -- encounters into the register. If the form is not installed, fail fast.
+  -- encounters into the register. If the form is not installed, the run is skipped and logged.
   IF c_form IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_delivery_register: form uuid 1d1c5df2-de55-11eb-ba80-0242ac130004 (Delivery Summary) not found in form table';
+    CALL sp_etl_log_not_loaded('etl_delivery_register', 'skipped', 'form uuid 1d1c5df2-de55-11eb-ba80-0242ac130004 (Delivery Summary) not found in form table');
+    LEAVE proc;
+  END IF;
+
+  -- Guard: the delivery-datetime concept is a core, always-present field on the
+  -- form and anchors the affected-encounter detection. If it is missing
+  -- although the form is installed, the run is logged as failed.
+  IF c_delivery_dt IS NULL THEN
+    CALL sp_etl_log_not_loaded('etl_delivery_register', 'failed', 'concept uuid 7a1b2c3d-4e5f-6789-0123-456789abcde0 (Date and Time of Birth) not found in concept table');
+    LEAVE proc;
   END IF;
 
   SELECT concept_id INTO a_svd         FROM concept WHERE uuid = 'c7182930-1425-3456-7890-123456012345' LIMIT 1;
@@ -387,7 +387,7 @@ BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed delivery register", CONCAT("Time: ", NOW());

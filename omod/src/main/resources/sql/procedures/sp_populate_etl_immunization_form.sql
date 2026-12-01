@@ -1,5 +1,5 @@
 CREATE PROCEDURE sp_populate_etl_immunization_form(IN last_sync DATETIME)
-BEGIN
+proc: BEGIN
   -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
   -- target table is referenced via dynamic SQL because the schema name is
   -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
@@ -74,11 +74,11 @@ BEGIN
     FROM encounter_type WHERE uuid = et_imm_uuid LIMIT 1;
 
   -- Guard: without the encounter type there is nothing to scope to, and an
-  -- unscoped run would sweep in unrelated obs groups. Fail fast instead of
-  -- silently producing zero rows.
+  -- unscoped run would sweep in unrelated obs groups, so the run is skipped
+  -- and logged.
   IF et_imm IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_immunization_form: immunizations encounter type (fhir2.immunizationsEncounterTypeUuid, default 29c02aff-…) not found in encounter_type';
+    CALL sp_etl_log_not_loaded('etl_immunization_form', 'skipped', 'immunizations encounter type (fhir2.immunizationsEncounterTypeUuid, default 29c02aff-…) not found in encounter_type');
+    LEAVE proc;
   END IF;
 
   SELECT concept_id INTO c_imm_history  FROM concept WHERE uuid = '1421AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'   LIMIT 1;
@@ -91,8 +91,8 @@ BEGIN
   SELECT concept_id INTO c_note         FROM concept WHERE uuid = '161011AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
 
   IF c_imm_history IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_immunization_form: concept 1421 IMMUNIZATION HISTORY not found — the immunization obs-group parent is required';
+    CALL sp_etl_log_not_loaded('etl_immunization_form', 'failed', 'concept 1421 IMMUNIZATION HISTORY not found — the immunization obs-group parent is required');
+    LEAVE proc;
   END IF;
 
   SELECT patient_identifier_type_id INTO id_type_mrn
@@ -247,7 +247,7 @@ BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed immunization form", CONCAT("Time: ", NOW());

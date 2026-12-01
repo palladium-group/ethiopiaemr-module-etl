@@ -1,5 +1,5 @@
 CREATE PROCEDURE sp_populate_etl_gmp_register(IN last_sync DATETIME)
-BEGIN
+proc: BEGIN
   -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
   -- target table is referenced via dynamic SQL because the schema name is
   -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
@@ -104,14 +104,14 @@ BEGIN
 
   -- Guard: the register has no dedicated form of its own, so it is scoped to
   -- the three nutrition source forms. If NONE of them is installed the register
-  -- cannot be built at all; fail fast rather than silently producing zero rows.
+  -- cannot be built at all; the run is skipped and logged.
   -- Individual missing forms are tolerated (that family simply contributes no
   -- visits), since a tenant may deploy only a subset. The EPI / Infant
   -- Immunization Card forms are a lookup for the mother's name only and are
   -- never required.
   IF f_nut IS NULL AND f_cna IS NULL AND f_imam IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_gmp_register: none of the GMP source forms (Nutrition d2e964c9-…, Child Nutritional Assessment Form e15d8668-…, IMAM Program 532ae9c8-…) found in form table';
+    CALL sp_etl_log_not_loaded('etl_gmp_register', 'skipped', 'none of the GMP source forms (Nutrition d2e964c9-…, Child Nutritional Assessment Form e15d8668-…, IMAM Program 532ae9c8-…) found in form table');
+    LEAVE proc;
   END IF;
 
   SELECT concept_id INTO c_weight         FROM concept WHERE uuid = '5089AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
@@ -832,7 +832,7 @@ BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed GMP register", CONCAT("Time: ", NOW());

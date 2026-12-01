@@ -1,5 +1,5 @@
 CREATE PROCEDURE sp_populate_etl_family_planning_register(IN last_sync DATETIME)
-BEGIN
+proc: BEGIN
   -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
   -- target table is referenced via dynamic SQL because the schema name is
   -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
@@ -101,20 +101,20 @@ BEGIN
   SELECT concept_id INTO c_appt_date     FROM concept WHERE uuid = '5096AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_remark        FROM concept WHERE uuid = '160632AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
 
-  -- Guard: the registration-date concept is a required, always-present field on
-  -- the form and anchors the affected-encounter detection. If absent the form is
-  -- not installed; fail fast rather than silently building zero rows.
-  IF c_reg_date IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_family_planning_register: concept uuid 160753 (Registration Date) not found in concept table';
-  END IF;
-
   -- Guard: the register is scoped to the Family Planning Register form so a
   -- shared concept reused on another form/encounter type cannot leak non-FP
-  -- encounters into the register. If the form is not installed, fail fast.
+  -- encounters into the register. If the form is not installed, the run is skipped and logged.
   IF c_form IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_family_planning_register: form uuid 70577a57-5ec5-48b5-b15c-8d580fd6181d (Family Planning Register) not found in form table';
+    CALL sp_etl_log_not_loaded('etl_family_planning_register', 'skipped', 'form uuid 70577a57-5ec5-48b5-b15c-8d580fd6181d (Family Planning Register) not found in form table');
+    LEAVE proc;
+  END IF;
+
+  -- Guard: the registration-date concept is a required, always-present field on
+  -- the form and anchors the affected-encounter detection. If it is missing
+  -- although the form is installed, the run is logged as failed.
+  IF c_reg_date IS NULL THEN
+    CALL sp_etl_log_not_loaded('etl_family_planning_register', 'failed', 'concept uuid 160753 (Registration Date) not found in concept table');
+    LEAVE proc;
   END IF;
 
   SELECT concept_id INTO a_new           FROM concept WHERE uuid = '763a1d59-f3b5-492a-ba63-f0a1562ce441' LIMIT 1;
@@ -356,7 +356,7 @@ BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed family planning register", CONCAT("Time: ", NOW());

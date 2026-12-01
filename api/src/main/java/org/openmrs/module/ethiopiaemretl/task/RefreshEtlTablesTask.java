@@ -6,12 +6,14 @@ import org.hibernate.Transaction;
 import org.hibernate.jdbc.Work;
 import org.openmrs.api.context.Context;
 import org.openmrs.api.db.hibernate.DbSessionFactory;
+import org.openmrs.module.ethiopiaemretl.EtlSyncLog;
 import org.openmrs.scheduler.tasks.AbstractTask;
 
 import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Map;
 
 /**
  * Scheduled task that refreshes the per-tenant ETL tables by calling
@@ -49,6 +51,7 @@ public class RefreshEtlTablesTask extends AbstractTask {
             });
             finalTx.commit();
             log.info("EthiopiaEMR ETL: refresh complete");
+            logTablesNotLoaded(sf);
         } catch (Exception e) {
             if (tx != null) {
                 try { tx.rollback(); } catch (Exception ignored) {}
@@ -56,6 +59,24 @@ public class RefreshEtlTablesTask extends AbstractTask {
             log.error("EthiopiaEMR ETL: refresh failed", e);
         } finally {
             Context.closeSession();
+        }
+    }
+
+    /** Logs a warning naming each table the run did not load, with the reason. */
+    private void logTablesNotLoaded(DbSessionFactory sf) {
+        try {
+            sf.getCurrentSession().doWork(new Work() {
+                @Override
+                public void execute(Connection conn) throws SQLException {
+                    Map<String, Map<String, Object>> notLoaded = EtlSyncLog.notLoaded(conn);
+                    if (!notLoaded.isEmpty()) {
+                        log.warn("EthiopiaEMR ETL: " + notLoaded.size() + " table(s) not loaded: "
+                                + EtlSyncLog.describe(notLoaded));
+                    }
+                }
+            });
+        } catch (RuntimeException e) {
+            log.warn("EthiopiaEMR ETL: could not read etl_sync_log", e);
         }
     }
 }
