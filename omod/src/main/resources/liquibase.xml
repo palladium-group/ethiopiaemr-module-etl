@@ -39,6 +39,14 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20261201-0019-log-skipped" author="palladium" runOnChange="true">
+        <comment>Install sp_etl_log_skipped — records a populate procedure's table as 'skipped' when its form or anchor concept is not installed</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_etl_log_skipped</sql>
+        <sqlFile path="sql/procedures/sp_etl_log_skipped.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250526-0002-immunization" author="palladium" runOnChange="true">
         <comment>Install sp_populate_etl_immunization_register (incremental)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_immunization_register</sql>
