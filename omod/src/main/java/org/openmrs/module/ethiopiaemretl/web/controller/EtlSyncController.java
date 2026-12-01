@@ -6,6 +6,7 @@ import org.hibernate.Transaction;
 import org.hibernate.jdbc.Work;
 import org.openmrs.api.context.Context;
 import org.openmrs.api.db.hibernate.DbSessionFactory;
+import org.openmrs.module.ethiopiaemretl.EtlSyncLog;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -14,7 +15,6 @@ import org.springframework.web.bind.annotation.ResponseBody;
 
 import java.sql.CallableStatement;
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.LinkedHashMap;
@@ -58,6 +58,43 @@ public class EtlSyncController {
         }
     }
 
+    /** The tables the last run did not load, as read by {@link EtlSyncLog#notLoaded}. */
+    private Map<String, Map<String, Object>> notLoadedTables() {
+        DbSessionFactory sf = Context.getRegisteredComponents(DbSessionFactory.class).get(0);
+        final Map<String, Map<String, Object>> notLoaded = new LinkedHashMap<>();
+        sf.getCurrentSession().doWork(new Work() {
+            @Override
+            public void execute(Connection conn) throws SQLException {
+                notLoaded.putAll(EtlSyncLog.notLoaded(conn));
+            }
+        });
+        return notLoaded;
+    }
+
+    /**
+     * Puts status success, the message (naming any tables not loaded), durationMs
+     * and notLoaded (table -> syncStatus, message) into the result. When the sync
+     * log cannot be read, notLoaded is omitted.
+     */
+    private void putCompleted(Map<String, Object> result, String completedMessage, long start) {
+        Map<String, Map<String, Object>> notLoaded;
+        try {
+            notLoaded = notLoadedTables();
+        } catch (RuntimeException e) {
+            log.warn("ETL completed but etl_sync_log could not be read", e);
+            result.put("status", "success");
+            result.put("message", completedMessage);
+            result.put("durationMs", System.currentTimeMillis() - start);
+            return;
+        }
+        result.put("status", "success");
+        result.put("message", notLoaded.isEmpty()
+                ? completedMessage
+                : completedMessage + "; " + notLoaded.size() + " table(s) not loaded: " + EtlSyncLog.describe(notLoaded));
+        result.put("durationMs", System.currentTimeMillis() - start);
+        result.put("notLoaded", notLoaded);
+    }
+
     @RequestMapping(value = "/sync", method = RequestMethod.POST,
             produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
@@ -73,9 +110,7 @@ public class EtlSyncController {
 
         try {
             callProcedure("{call sp_populate_all_etl()}");
-            result.put("status", "success");
-            result.put("message", "ETL sync completed successfully");
-            result.put("durationMs", System.currentTimeMillis() - start);
+            putCompleted(result, "ETL sync completed", start);
         } catch (Exception e) {
             log.error("ETL manual sync failed", e);
             result.put("status", "error");
@@ -100,9 +135,7 @@ public class EtlSyncController {
 
         try {
             callProcedure("{call sp_recreate_all_etl()}");
-            result.put("status", "success");
-            result.put("message", "ETL tables recreated and repopulated successfully");
-            result.put("durationMs", System.currentTimeMillis() - start);
+            putCompleted(result, "ETL tables recreated and repopulated", start);
         } catch (Exception e) {
             log.error("ETL recreate tables failed", e);
             result.put("status", "error");
@@ -126,36 +159,12 @@ public class EtlSyncController {
 
         try {
             DbSessionFactory sf = Context.getRegisteredComponents(DbSessionFactory.class).get(0);
-            final Map<String, Object> tables = new LinkedHashMap<>();
+            final Map<String, Map<String, Object>> tables = new LinkedHashMap<>();
 
             sf.getCurrentSession().doWork(new Work() {
                 @Override
                 public void execute(Connection conn) throws SQLException {
-                    // ETL data lives in the tenant-specific schema <openmrs-db>_etl.
-                    // Resolve the connected database name and build the schema name,
-                    // matching CONCAT(DATABASE(),'_etl') used by the ETL procedures.
-                    String etlDb;
-                    try (Statement dbStmt = conn.createStatement();
-                         ResultSet dbRs = dbStmt.executeQuery("SELECT DATABASE()")) {
-                        String dbName = dbRs.next() ? dbRs.getString(1) : null;
-                        if (dbName == null) {
-                            throw new SQLException("Could not resolve the connected database name (DATABASE() returned NULL)");
-                        }
-                        etlDb = dbName + "_etl";
-                    }
-                    String sql = "SELECT table_name, sync_status, last_sync, duration_ms, records_processed " +
-                                 "FROM `" + etlDb + "`.etl_sync_log ORDER BY table_name";
-                    try (Statement stmt = conn.createStatement();
-                         ResultSet rs = stmt.executeQuery(sql)) {
-                        while (rs.next()) {
-                            Map<String, Object> row = new LinkedHashMap<>();
-                            row.put("syncStatus", rs.getString("sync_status"));
-                            row.put("lastSync", rs.getString("last_sync"));
-                            row.put("durationMs", rs.getObject("duration_ms"));
-                            row.put("recordsProcessed", rs.getObject("records_processed"));
-                            tables.put(rs.getString("table_name"), row);
-                        }
-                    }
+                    tables.putAll(EtlSyncLog.tables(conn));
                 }
             });
 
