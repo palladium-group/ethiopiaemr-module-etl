@@ -1,5 +1,5 @@
 CREATE PROCEDURE sp_populate_etl_central_triage(IN last_sync DATETIME)
-BEGIN
+proc: BEGIN
   -- Fills etl_central_triage in the per-tenant ETL schema
   -- CONCAT(DATABASE(), '_etl') with one row per non-voided "Central Triage
   -- Form" encounter (uuid ff723d59-0650-4b84-858d-c1045b690683).
@@ -7,6 +7,9 @@ BEGIN
   -- Rebuilds every Central Triage encounter whose encounter, obs or patient
   -- changed since last_sync (all encounters when last_sync is NULL): its row
   -- is deleted, then re-inserted unless the encounter or patient is voided.
+  --
+  -- When the form is not installed, logs etl_central_triage as 'skipped' and
+  -- returns without error.
   DECLARE start_time BIGINT;
   DECLARE rows_affected INT DEFAULT 0;
   DECLARE etl_db VARCHAR(64);
@@ -27,6 +30,17 @@ BEGIN
 
   SELECT form_id INTO c_form FROM form WHERE uuid = 'ff723d59-0650-4b84-858d-c1045b690683' LIMIT 1;
 
+  IF c_form IS NULL THEN
+    SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_sync_log ',
+      '(table_name, sync_status, last_sync, duration_ms, records_processed) ',
+      'VALUES (''etl_central_triage'', ''skipped'', NOW(), 0, 0) ',
+      'ON DUPLICATE KEY UPDATE sync_status = ''skipped'', last_sync = NOW(), ',
+      'duration_ms = 0, records_processed = 0');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+    SELECT "Skipped Central Triage: form ff723d59-0650-4b84-858d-c1045b690683 not found", CONCAT("Time: ", NOW());
+    LEAVE proc;
+  END IF;
+
   SELECT concept_id INTO c_sbp          FROM concept WHERE uuid = '5085AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_dbp          FROM concept WHERE uuid = '5086AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_rbs          FROM concept WHERE uuid = '887AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
@@ -35,11 +49,6 @@ BEGIN
   SELECT concept_id INTO c_was_referred FROM concept WHERE uuid = '58900112-2334-0126-4560-2345f0123456' LIMIT 1;
   SELECT concept_id INTO c_yes          FROM concept WHERE uuid = '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO c_no           FROM concept WHERE uuid = '1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-
-  IF c_form IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_central_triage: form uuid ff723d59-0650-4b84-858d-c1045b690683 (Central Triage Form) not found in form table';
-  END IF;
 
   -- A concept missing from this tenant's dictionary becomes -1, which matches
   -- no obs, so its column stays NULL.
