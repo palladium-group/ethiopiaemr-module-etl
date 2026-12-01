@@ -5,14 +5,18 @@ proc: BEGIN
   -- Form" encounter (uuid ff723d59-0650-4b84-858d-c1045b690683).
   --
   -- Rebuilds every Central Triage encounter whose encounter, obs or patient
-  -- changed since last_sync (all encounters when last_sync is NULL): its row
-  -- is deleted, then re-inserted unless the encounter or patient is voided.
+  -- changed since last_sync (all encounters when last_sync is NULL):
+  -- its row is deleted, then re-inserted unless the encounter or patient is
+  -- voided. Each column holds the encounter's latest non-voided obs of its
+  -- concept.
   --
   -- When the form is not installed, logs etl_central_triage as 'skipped' and
   -- returns without error.
   DECLARE start_time BIGINT;
   DECLARE rows_affected INT DEFAULT 0;
   DECLARE etl_db VARCHAR(64);
+  DECLARE latest_obs TEXT;      -- latest obs value of concept @c@ in encounter e
+  DECLARE latest_yes_no TEXT;   -- latest_obs of a Yes/No concept, as 'Yes' / 'No'
   DECLARE c_form          INT;  -- Central Triage Form ff723d59-…
   DECLARE c_sbp           INT;  -- Systolic BP 5085
   DECLARE c_dbp           INT;  -- Diastolic BP 5086
@@ -61,6 +65,12 @@ proc: BEGIN
   SET c_yes          = IFNULL(c_yes, -1);
   SET c_no           = IFNULL(c_no, -1);
 
+  SET latest_obs = '(SELECT o.@col@ FROM obs o
+      WHERE o.encounter_id = e.encounter_id AND o.voided = 0 AND o.concept_id = @c@
+      ORDER BY o.obs_datetime DESC, o.obs_id DESC LIMIT 1)';
+  SET latest_yes_no = CONCAT('CASE ', REPLACE(latest_obs, '@col@', 'value_coded'),
+                             ' WHEN ', c_yes, ' THEN ''Yes'' WHEN ', c_no, ' THEN ''No'' END');
+
   -- Central Triage encounters to rebuild.
   DROP TEMPORARY TABLE IF EXISTS _ct_affected_encounters;
   CREATE TEMPORARY TABLE _ct_affected_encounters (encounter_id INT(11) PRIMARY KEY);
@@ -98,27 +108,20 @@ proc: BEGIN
     e.location_id,
     p.gender                            AS sex,
     p.birthdate                         AS dob,
-    MAX(IF(o.concept_id = ', c_sbp, ', o.value_numeric, NULL)) AS systolic_bp,
-    MAX(IF(o.concept_id = ', c_dbp, ', o.value_numeric, NULL)) AS diastolic_bp,
-    MAX(IF(o.concept_id = ', c_rbs, ', o.value_numeric, NULL)) AS rbs,
-    MAX(IF(o.concept_id = ', c_known_htn, ',
-           CASE o.value_coded WHEN ', c_yes, ' THEN ''Yes'' WHEN ', c_no, ' THEN ''No'' END, NULL)) AS known_hypertensive,
-    MAX(IF(o.concept_id = ', c_dm_eligible, ',
-           CASE o.value_coded WHEN ', c_yes, ' THEN ''Yes'' WHEN ', c_no, ' THEN ''No'' END, NULL)) AS dm_eligible,
-    MAX(IF(o.concept_id = ', c_was_referred, ',
-           CASE o.value_coded WHEN ', c_yes, ' THEN ''Yes'' WHEN ', c_no, ' THEN ''No'' END, NULL)) AS was_referred,
+    ', REPLACE(REPLACE(latest_obs, '@col@', 'value_numeric'), '@c@', c_sbp), ' AS systolic_bp,
+    ', REPLACE(REPLACE(latest_obs, '@col@', 'value_numeric'), '@c@', c_dbp), ' AS diastolic_bp,
+    ', REPLACE(REPLACE(latest_obs, '@col@', 'value_numeric'), '@c@', c_rbs), ' AS rbs,
+    ', REPLACE(latest_yes_no, '@c@', c_known_htn),    ' AS known_hypertensive,
+    ', REPLACE(latest_yes_no, '@c@', c_dm_eligible),  ' AS dm_eligible,
+    ', REPLACE(latest_yes_no, '@c@', c_was_referred), ' AS was_referred,
     e.date_created,
     IF(e.date_changed IS NULL OR e.date_changed = e.date_created, NULL, e.date_changed) AS date_last_modified,
     0 AS voided
   FROM encounter e
   INNER JOIN _ct_affected_encounters a ON a.encounter_id = e.encounter_id
   INNER JOIN person p ON p.person_id = e.patient_id AND p.voided = 0
-  LEFT JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
-                 AND o.concept_id IN (', c_sbp, ', ', c_dbp, ', ', c_rbs, ', ',
-                                         c_known_htn, ', ', c_dm_eligible, ', ', c_was_referred, ')
   WHERE e.voided = 0
-    AND e.form_id = ', c_form, '
-  GROUP BY e.encounter_id');
+    AND e.form_id = ', c_form);
   PREPARE st FROM @s; EXECUTE st;
   SET rows_affected = ROW_COUNT();
   DEALLOCATE PREPARE st;
