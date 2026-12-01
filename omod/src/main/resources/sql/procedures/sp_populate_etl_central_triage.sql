@@ -37,13 +37,7 @@ proc: BEGIN
   SELECT form_id INTO c_form FROM form WHERE uuid = 'ff723d59-0650-4b84-858d-c1045b690683' LIMIT 1;
 
   IF c_form IS NULL THEN
-    SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_sync_log ',
-      '(table_name, sync_status, last_sync, duration_ms, records_processed) ',
-      'VALUES (''etl_central_triage'', ''skipped'', NOW(), 0, 0) ',
-      'ON DUPLICATE KEY UPDATE sync_status = ''skipped'', last_sync = NOW(), ',
-      'duration_ms = 0, records_processed = 0');
-    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
-    SELECT "Skipped Central Triage: form ff723d59-0650-4b84-858d-c1045b690683 not found", CONCAT("Time: ", NOW());
+    CALL sp_etl_log_skipped('etl_central_triage', 'form uuid ff723d59-0650-4b84-858d-c1045b690683 (Central Triage Form) not found in form table');
     LEAVE proc;
   END IF;
 
