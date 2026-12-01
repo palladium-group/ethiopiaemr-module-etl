@@ -77,7 +77,7 @@ proc: BEGIN
   -- unscoped run would sweep in unrelated obs groups, so the run is skipped
   -- and logged.
   IF et_imm IS NULL THEN
-    CALL sp_etl_log_skipped('etl_immunization_form', 'immunizations encounter type (fhir2.immunizationsEncounterTypeUuid, default 29c02aff-…) not found in encounter_type');
+    CALL sp_etl_log_not_loaded('etl_immunization_form', 'skipped', 'immunizations encounter type (fhir2.immunizationsEncounterTypeUuid, default 29c02aff-…) not found in encounter_type');
     LEAVE proc;
   END IF;
 
@@ -91,7 +91,7 @@ proc: BEGIN
   SELECT concept_id INTO c_note         FROM concept WHERE uuid = '161011AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
 
   IF c_imm_history IS NULL THEN
-    CALL sp_etl_log_skipped('etl_immunization_form', 'concept 1421 IMMUNIZATION HISTORY not found — the immunization obs-group parent is required');
+    CALL sp_etl_log_not_loaded('etl_immunization_form', 'failed', 'concept 1421 IMMUNIZATION HISTORY not found — the immunization obs-group parent is required');
     LEAVE proc;
   END IF;
 
@@ -247,7 +247,7 @@ proc: BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed immunization form", CONCAT("Time: ", NOW());

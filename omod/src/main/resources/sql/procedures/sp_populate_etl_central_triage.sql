@@ -37,7 +37,7 @@ proc: BEGIN
   SELECT form_id INTO c_form FROM form WHERE uuid = 'ff723d59-0650-4b84-858d-c1045b690683' LIMIT 1;
 
   IF c_form IS NULL THEN
-    CALL sp_etl_log_skipped('etl_central_triage', 'form uuid ff723d59-0650-4b84-858d-c1045b690683 (Central Triage Form) not found in form table');
+    CALL sp_etl_log_not_loaded('etl_central_triage', 'skipped', 'form uuid ff723d59-0650-4b84-858d-c1045b690683 (Central Triage Form) not found in form table');
     LEAVE proc;
   END IF;
 
@@ -155,7 +155,7 @@ proc: BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed Central Triage", CONCAT("Time: ", NOW());

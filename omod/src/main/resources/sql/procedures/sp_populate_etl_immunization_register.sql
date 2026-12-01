@@ -261,7 +261,7 @@ BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed immunization register", CONCAT("Time: ", NOW());

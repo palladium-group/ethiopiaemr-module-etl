@@ -101,21 +101,21 @@ proc: BEGIN
   SELECT concept_id INTO c_other_service FROM concept WHERE uuid = '006e477d-ac4e-40ab-9160-e48cc93d703c' LIMIT 1;
   SELECT concept_id INTO c_remark        FROM concept WHERE uuid = '160632AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
 
-  -- Guard: the form's encounter-anchor concept set is what the affected-patient
-  -- detection and HAVING filter rely on. If the Type of Evacuation concept (a
-  -- core, always-present field) is absent the form is not installed; the run is skipped and logged.
-  IF c_evacuation IS NULL THEN
-    CALL sp_etl_log_skipped('etl_abortion_care_register', 'concept uuid 38e93ecf-2867-487a-8778-b0429fce9d17 (Type of Evacuation) not found in concept table');
-    LEAVE proc;
-  END IF;
-
   -- Guard: the register is scoped to the Comprehensive Abortion Care form so a
   -- shared concept (e.g. Type of Evacuation) reused on another form/encounter
   -- type cannot leak non-CAC encounters into the register. If the form is not
   -- installed, the run is skipped and logged rather than building from every
   -- encounter.
   IF c_form IS NULL THEN
-    CALL sp_etl_log_skipped('etl_abortion_care_register', 'form uuid 68bd7f46-177c-44b3-a6fa-0ef05b32d89b (Comprehensive Abortion Care) not found in form table');
+    CALL sp_etl_log_not_loaded('etl_abortion_care_register', 'skipped', 'form uuid 68bd7f46-177c-44b3-a6fa-0ef05b32d89b (Comprehensive Abortion Care) not found in form table');
+    LEAVE proc;
+  END IF;
+
+  -- Guard: the form's encounter-anchor concept set is what the affected-patient
+  -- detection and HAVING filter rely on. If it is missing
+  -- although the form is installed, the run is logged as failed.
+  IF c_evacuation IS NULL THEN
+    CALL sp_etl_log_not_loaded('etl_abortion_care_register', 'failed', 'concept uuid 38e93ecf-2867-487a-8778-b0429fce9d17 (Type of Evacuation) not found in concept table');
     LEAVE proc;
   END IF;
 
@@ -339,7 +339,7 @@ proc: BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed abortion care register", CONCAT("Time: ", NOW());

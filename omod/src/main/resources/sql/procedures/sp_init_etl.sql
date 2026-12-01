@@ -43,8 +43,19 @@ BEGIN
     'last_sync         DATETIME     NOT NULL,',
     'duration_ms       INT(11)      DEFAULT NULL,',
     'records_processed INT(11)      DEFAULT NULL,',
+    'message           VARCHAR(500) DEFAULT NULL,',
     'UNIQUE KEY uq_sync_table (table_name))');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  -- Adds message (why a table was not loaded) to a sync log created before it
+  -- existed.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = etl_db AND table_name = 'etl_sync_log'
+                   AND column_name = 'message') THEN
+    SET @s = CONCAT('ALTER TABLE `', etl_db, '`.etl_sync_log ',
+                    'ADD COLUMN message VARCHAR(500) DEFAULT NULL AFTER records_processed');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+  END IF;
 
   -- 3. etl_immunization_register (full current shape) ------------------
   --    Created in full here so fresh tenants get every column; the

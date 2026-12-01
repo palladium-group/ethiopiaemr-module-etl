@@ -110,7 +110,7 @@ proc: BEGIN
   -- Immunization Card forms are a lookup for the mother's name only and are
   -- never required.
   IF f_nut IS NULL AND f_cna IS NULL AND f_imam IS NULL THEN
-    CALL sp_etl_log_skipped('etl_gmp_register', 'none of the GMP source forms (Nutrition d2e964c9-…, Child Nutritional Assessment Form e15d8668-…, IMAM Program 532ae9c8-…) found in form table');
+    CALL sp_etl_log_not_loaded('etl_gmp_register', 'skipped', 'none of the GMP source forms (Nutrition d2e964c9-…, Child Nutritional Assessment Form e15d8668-…, IMAM Program 532ae9c8-…) found in form table');
     LEAVE proc;
   END IF;
 
@@ -832,7 +832,7 @@ proc: BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed GMP register", CONCAT("Time: ", NOW());

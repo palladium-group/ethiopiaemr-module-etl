@@ -48,7 +48,7 @@ proc: BEGIN
   -- Date Given concept reused on another form cannot leak foreign encounters
   -- into the register. If the form is not installed, the run is skipped and logged.
   IF c_form IS NULL THEN
-    CALL sp_etl_log_skipped('etl_td_register', 'form uuid 097fbc8c-4443-4cb4-aa41-82d81c8467d0 (TTI Immunization) not found in form table');
+    CALL sp_etl_log_not_loaded('etl_td_register', 'skipped', 'form uuid 097fbc8c-4443-4cb4-aa41-82d81c8467d0 (TTI Immunization) not found in form table');
     LEAVE proc;
   END IF;
 
@@ -176,7 +176,7 @@ proc: BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed Td register", CONCAT("Time: ", NOW());

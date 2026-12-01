@@ -39,10 +39,10 @@
                  stripComments="false" />
     </changeSet>
 
-    <changeSet id="ethiopiaemretl-20261201-0019-log-skipped" author="palladium" runOnChange="true">
-        <comment>Install sp_etl_log_skipped — records a populate procedure's table as 'skipped' when its form or anchor concept is not installed</comment>
-        <sql>DROP PROCEDURE IF EXISTS sp_etl_log_skipped</sql>
-        <sqlFile path="sql/procedures/sp_etl_log_skipped.sql"
+    <changeSet id="ethiopiaemretl-20261201-0019-log-not-loaded" author="palladium" runOnChange="true">
+        <comment>Install sp_etl_log_not_loaded — clears a populate procedure's table and logs it as 'skipped' (form not installed) or 'failed' (form content incomplete), with the reason</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_etl_log_not_loaded</sql>
+        <sqlFile path="sql/procedures/sp_etl_log_not_loaded.sql"
                  splitStatements="false"
                  stripComments="false" />
     </changeSet>

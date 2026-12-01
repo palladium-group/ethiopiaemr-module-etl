@@ -127,7 +127,7 @@ proc: BEGIN
   -- Individual missing forms are tolerated (that family simply contributes no
   -- rows), since a tenant may deploy only a subset.
   IF f_fp IS NULL AND f_cac IS NULL AND f_sac IS NULL THEN
-    CALL sp_etl_log_skipped('etl_ayh_register', 'none of the AYH source forms (Family Planning Register 70577a57-…, Comprehensive Abortion Care 68bd7f46-…, Safe Abortion 1e55759a-…) found in form table');
+    CALL sp_etl_log_not_loaded('etl_ayh_register', 'skipped', 'none of the AYH source forms (Family Planning Register 70577a57-…, Comprehensive Abortion Care 68bd7f46-…, Safe Abortion 1e55759a-…) found in form table');
     LEAVE proc;
   END IF;
 
@@ -496,7 +496,7 @@ proc: BEGIN
     (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ', rows_affected, ') ',
     'ON DUPLICATE KEY UPDATE sync_status = ''success'', last_sync = NOW(), ',
     'duration_ms = ', (UNIX_TIMESTAMP(NOW(3)) * 1000) - start_time, ', ',
-    'records_processed = ', rows_affected);
+    'records_processed = ', rows_affected, ', message = NULL');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SELECT "Completed AYH register", CONCAT("Time: ", NOW());
