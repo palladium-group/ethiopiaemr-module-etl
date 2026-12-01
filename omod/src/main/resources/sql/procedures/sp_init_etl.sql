@@ -728,8 +728,9 @@ BEGIN
 
   -- 14. etl_central_triage (full current shape) --------------------------
   --    One row per non-voided "Central Triage Form" encounter (form uuid
-  --    ff723d59-0650-4b84-858d-c1045b690683): the BP, RBS and referral
-  --    answers, with the patient's sex and date of birth.
+  --    ff723d59-0650-4b84-858d-c1045b690683) of a non-voided patient: the
+  --    encounter's latest BP, RBS and referral answers, with the patient's
+  --    sex and date of birth.
   --      5085  Systolic BP          numeric -> systolic_bp
   --      5086  Diastolic BP         numeric -> diastolic_bp
   --      887   RBS (mg/dl)          numeric -> rbs
