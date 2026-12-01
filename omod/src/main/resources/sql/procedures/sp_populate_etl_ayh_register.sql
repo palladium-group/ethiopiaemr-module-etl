@@ -1,5 +1,5 @@
 CREATE PROCEDURE sp_populate_etl_ayh_register(IN last_sync DATETIME)
-BEGIN
+proc: BEGIN
   -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
   -- target table is referenced via dynamic SQL because the schema name is
   -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
@@ -123,12 +123,12 @@ BEGIN
 
   -- Guard: the register has no dedicated form of its own, so it is scoped to
   -- these three source forms. If NONE of them is installed the register cannot
-  -- be built at all; fail fast rather than silently producing zero rows.
+  -- be built at all; the run is skipped and logged.
   -- Individual missing forms are tolerated (that family simply contributes no
   -- rows), since a tenant may deploy only a subset.
   IF f_fp IS NULL AND f_cac IS NULL AND f_sac IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_ayh_register: none of the AYH source forms (Family Planning Register 70577a57-…, Comprehensive Abortion Care 68bd7f46-…, Safe Abortion 1e55759a-…) found in form table';
+    CALL sp_etl_log_skipped('etl_ayh_register', 'none of the AYH source forms (Family Planning Register 70577a57-…, Comprehensive Abortion Care 68bd7f46-…, Safe Abortion 1e55759a-…) found in form table');
+    LEAVE proc;
   END IF;
 
   SELECT concept_id INTO c_marital        FROM concept WHERE uuid = '1054AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;

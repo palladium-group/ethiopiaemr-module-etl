@@ -1,5 +1,5 @@
 CREATE PROCEDURE sp_populate_etl_anc_register(IN last_sync DATETIME)
-BEGIN
+proc: BEGIN
   -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
   -- target table is referenced via dynamic SQL because the schema name is
   -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
@@ -131,10 +131,10 @@ BEGIN
 
   -- Guard: the contact-number concept anchors the incremental detection and
   -- the per-contact rows. If it is not in the dictionary every step below
-  -- would silently process zero rows, so fail fast.
+  -- would silently process zero rows, so the run is skipped and logged.
   IF NOT EXISTS (SELECT 1 FROM _anc_concept WHERE field = 'contact_number') THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_anc_register: concept uuid 8fa7b579-bd65-4725-865d-b76224d4d9ec (ANC contact number) not found in concept table';
+    CALL sp_etl_log_skipped('etl_anc_register', 'concept uuid 8fa7b579-bd65-4725-865d-b76224d4d9ec (ANC contact number) not found in concept table');
+    LEAVE proc;
   END IF;
 
   -- contact-number answer -> 1..8

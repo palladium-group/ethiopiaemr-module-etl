@@ -1,5 +1,5 @@
 CREATE PROCEDURE sp_populate_etl_adolescent_nutrition_register(IN last_sync DATETIME)
-BEGIN
+proc: BEGIN
   -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
   -- target table is referenced via dynamic SQL because the schema name is
   -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
@@ -48,11 +48,11 @@ BEGIN
 
   -- Guard: the register is scoped to the Nutrition form so a shared concept
   -- (e.g. the generic Remark 161011) reused on another form cannot leak
-  -- foreign encounters into the register. If the form is not installed, fail
-  -- fast.
+  -- foreign encounters into the register. If the form is not installed, the
+  -- run is skipped and logged.
   IF c_form IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_adolescent_nutrition_register: form uuid d2e964c9-c546-4444-8fca-5179a22c8b31 (Nutrition) not found in form table';
+    CALL sp_etl_log_skipped('etl_adolescent_nutrition_register', 'form uuid d2e964c9-c546-4444-8fca-5179a22c8b31 (Nutrition) not found in form table');
+    LEAVE proc;
   END IF;
 
   -- Default any concept this tenant's dictionary does not contain to -1 (an id

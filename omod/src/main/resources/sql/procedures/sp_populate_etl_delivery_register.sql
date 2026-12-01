@@ -1,5 +1,5 @@
 CREATE PROCEDURE sp_populate_etl_delivery_register(IN last_sync DATETIME)
-BEGIN
+proc: BEGIN
   -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
   -- target table is referenced via dynamic SQL because the schema name is
   -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
@@ -121,18 +121,18 @@ BEGIN
 
   -- Guard: the delivery-datetime concept is a core, always-present field on the
   -- form and anchors the affected-encounter detection. If absent the form is not
-  -- installed; fail fast rather than silently building zero rows.
+  -- installed; the run is skipped and logged.
   IF c_delivery_dt IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_delivery_register: concept uuid 7a1b2c3d-4e5f-6789-0123-456789abcde0 (Date and Time of Birth) not found in concept table';
+    CALL sp_etl_log_skipped('etl_delivery_register', 'concept uuid 7a1b2c3d-4e5f-6789-0123-456789abcde0 (Date and Time of Birth) not found in concept table');
+    LEAVE proc;
   END IF;
 
   -- Guard: the register is scoped to the Delivery Summary form so a shared
   -- concept reused on another form/encounter type cannot leak non-delivery
-  -- encounters into the register. If the form is not installed, fail fast.
+  -- encounters into the register. If the form is not installed, the run is skipped and logged.
   IF c_form IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_delivery_register: form uuid 1d1c5df2-de55-11eb-ba80-0242ac130004 (Delivery Summary) not found in form table';
+    CALL sp_etl_log_skipped('etl_delivery_register', 'form uuid 1d1c5df2-de55-11eb-ba80-0242ac130004 (Delivery Summary) not found in form table');
+    LEAVE proc;
   END IF;
 
   SELECT concept_id INTO a_svd         FROM concept WHERE uuid = 'c7182930-1425-3456-7890-123456012345' LIMIT 1;

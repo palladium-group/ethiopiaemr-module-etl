@@ -1,5 +1,5 @@
 CREATE PROCEDURE sp_populate_etl_lafp_removal_register(IN last_sync DATETIME)
-BEGIN
+proc: BEGIN
   -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
   -- target table is referenced via dynamic SQL because the schema name is
   -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
@@ -112,10 +112,10 @@ BEGIN
 
   -- Guard: the register is scoped to the LAFP Removal Register form so a shared
   -- concept reused on another form/encounter type cannot leak non-LAFP
-  -- encounters into the register. If the form is not installed, fail fast.
+  -- encounters into the register. If the form is not installed, the run is skipped and logged.
   IF c_form IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'sp_populate_etl_lafp_removal_register: form uuid fa6b8584-5128-4871-8146-c819fd7188b2 (Long Acting Family Planning Removal Register) not found in form table';
+    CALL sp_etl_log_skipped('etl_lafp_removal_register', 'form uuid fa6b8584-5128-4871-8146-c819fd7188b2 (Long Acting Family Planning Removal Register) not found in form table');
+    LEAVE proc;
   END IF;
 
   SELECT concept_id INTO a_yes           FROM concept WHERE uuid = '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
