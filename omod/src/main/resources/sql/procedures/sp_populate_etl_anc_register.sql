@@ -131,8 +131,10 @@ proc: BEGIN
 
   -- Guard: the contact-number concept anchors the incremental detection and
   -- the per-contact rows. If it is not in the dictionary every step below
-  -- would silently process zero rows, so the run is logged as failed.
+  -- would silently process zero rows, so _anc_concept is dropped and the run
+  -- is logged as failed.
   IF NOT EXISTS (SELECT 1 FROM _anc_concept WHERE field = 'contact_number') THEN
+    DROP TEMPORARY TABLE IF EXISTS _anc_concept;
     CALL sp_etl_log_not_loaded('etl_anc_register', 'failed', 'concept uuid 8fa7b579-bd65-4725-865d-b76224d4d9ec (ANC contact number) not found in concept table');
     LEAVE proc;
   END IF;
