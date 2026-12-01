@@ -127,6 +127,14 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20261130-0018-central-triage" author="palladium" runOnChange="true">
+        <comment>Install sp_populate_etl_central_triage (incremental, row-per-encounter Central Triage Form: BP, RBS and referral answers)</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_central_triage</sql>
+        <sqlFile path="sql/procedures/sp_populate_etl_central_triage.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250522-0002-all-etl" author="palladium" runOnChange="true">
         <comment>Install sp_populate_all_etl master procedure (reads last_sync from log)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_all_etl</sql>

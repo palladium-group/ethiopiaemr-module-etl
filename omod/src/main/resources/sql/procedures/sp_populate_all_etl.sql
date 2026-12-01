@@ -70,6 +70,8 @@ BEGIN
   CALL sp_populate_etl_gmp_register(@w);
   SET @t = 'etl_immunization_form';             SET @w = NULL; EXECUTE lk USING @t;
   CALL sp_populate_etl_immunization_form(@w);
+  SET @t = 'etl_central_triage';                SET @w = NULL; EXECUTE lk USING @t;
+  CALL sp_populate_etl_central_triage(@w);
 
   DEALLOCATE PREPARE lk;
 
