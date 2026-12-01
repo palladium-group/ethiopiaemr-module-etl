@@ -90,23 +90,30 @@ proc: BEGIN
   DROP TEMPORARY TABLE IF EXISTS _ct_affected_encounters;
   CREATE TEMPORARY TABLE _ct_affected_encounters (encounter_id INT(11) PRIMARY KEY);
 
-  INSERT INTO _ct_affected_encounters (encounter_id)
-  SELECT DISTINCT e.encounter_id
-  FROM encounter e
-  LEFT JOIN obs o      ON o.encounter_id = e.encounter_id
-  LEFT JOIN person p   ON p.person_id = e.patient_id
-  LEFT JOIN patient pt ON pt.patient_id = e.patient_id
-  WHERE e.form_id = c_form
-    AND (last_sync IS NULL
-         OR e.date_created  >= last_sync
-         OR e.date_changed  >= last_sync
-         OR e.date_voided   >= last_sync
-         OR o.date_created  >= last_sync
-         OR o.date_voided   >= last_sync
-         OR p.date_changed  >= last_sync
-         OR p.date_voided   >= last_sync
-         OR pt.date_changed >= last_sync
-         OR pt.date_voided  >= last_sync);
+  IF last_sync IS NULL THEN
+    INSERT INTO _ct_affected_encounters (encounter_id)
+    SELECT e.encounter_id FROM encounter e WHERE e.form_id = c_form;
+  ELSE
+    INSERT IGNORE INTO _ct_affected_encounters (encounter_id)
+    SELECT e.encounter_id FROM encounter e
+    WHERE e.form_id = c_form
+      AND (e.date_created >= last_sync OR e.date_changed >= last_sync OR e.date_voided >= last_sync)
+    UNION
+    SELECT e.encounter_id FROM encounter e
+    INNER JOIN obs o ON o.encounter_id = e.encounter_id
+    WHERE e.form_id = c_form
+      AND (o.date_created >= last_sync OR o.date_voided >= last_sync)
+    UNION
+    SELECT e.encounter_id FROM encounter e
+    INNER JOIN person p ON p.person_id = e.patient_id
+    WHERE e.form_id = c_form
+      AND (p.date_changed >= last_sync OR p.date_voided >= last_sync)
+    UNION
+    SELECT e.encounter_id FROM encounter e
+    INNER JOIN patient pt ON pt.patient_id = e.patient_id
+    WHERE e.form_id = c_form
+      AND (pt.date_changed >= last_sync OR pt.date_voided >= last_sync);
+  END IF;
 
   SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_central_triage r ',
                   'INNER JOIN _ct_affected_encounters a ON a.encounter_id = r.encounter_id');
