@@ -237,8 +237,13 @@ proc: BEGIN
          OR o.date_created  >= last_sync
          OR o.date_voided   >= last_sync);
 
-  SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_delivery_register r ',
-                  'INNER JOIN _del_affected_enc a ON a.encounter_id = r.encounter_id');
+  -- A full load (last_sync NULL) starts from an empty table.
+  IF last_sync IS NULL THEN
+    SET @s = CONCAT('DELETE FROM `', etl_db, '`.etl_delivery_register');
+  ELSE
+    SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_delivery_register r ',
+                    'INNER JOIN _del_affected_enc a ON a.encounter_id = r.encounter_id');
+  END IF;
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   -- Per-encounter rebuild. The INSERT is wrapped in dynamic SQL only to template
