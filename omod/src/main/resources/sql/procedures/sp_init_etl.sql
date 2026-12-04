@@ -277,9 +277,10 @@ BEGIN
     'caesarean             VARCHAR(10)  DEFAULT NULL,',          -- (9)
     'forceps_vacuum        VARCHAR(10)  DEFAULT NULL,',          -- (10)
     'episiotomy            VARCHAR(10)  DEFAULT NULL,',          -- (11) always NULL
-    'other_mode            VARCHAR(10)  DEFAULT NULL,',          -- (12) always NULL
+    'other_mode            VARCHAR(10)  DEFAULT NULL,',          -- (12) assisted breech
     -- active management of 3rd stage labour
     'uterotonic_code       VARCHAR(20)  DEFAULT NULL,',          -- (13)
+    'uterotonic_other      VARCHAR(10)  DEFAULT NULL,',          -- other uterotonic given
     'cct                   VARCHAR(10)  DEFAULT NULL,',          -- (14)
     -- maternal status
     'maternal_stable       VARCHAR(10)  DEFAULT NULL,',          -- (15) always NULL
@@ -349,6 +350,15 @@ BEGIN
     'INDEX(patient_id))',
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  -- Adds uterotonic_other to a delivery register created before it existed.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = etl_db AND table_name = 'etl_delivery_register'
+                   AND column_name = 'uterotonic_other') THEN
+    SET @s = CONCAT('ALTER TABLE `', etl_db, '`.etl_delivery_register ',
+                    'ADD COLUMN uterotonic_other VARCHAR(10) DEFAULT NULL AFTER uterotonic_code');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+  END IF;
 
   -- 7. etl_family_planning_register (full current shape) ---------------
   --    Row-per-FP-visit-encounter (one Family Planning Register visit =
