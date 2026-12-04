@@ -143,6 +143,14 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20261204-0021-find-changed-encounters" author="palladium" runOnChange="true">
+        <comment>Install sp_etl_find_changed_encounters — the encounters of the caller's forms changed since a sync, for the incremental populate procedures</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_etl_find_changed_encounters</sql>
+        <sqlFile path="sql/procedures/sp_etl_find_changed_encounters.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20261204-0020-post-abortion-fp" author="palladium" runOnChange="true">
         <comment>Install sp_populate_etl_post_abortion_fp (incremental, row-per-encounter family planning methods recorded after an abortion on the Safe Abortion and Family Planning forms)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_post_abortion_fp</sql>
