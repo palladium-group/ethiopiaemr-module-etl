@@ -21,8 +21,10 @@ proc: BEGIN
   --
   -- Several paper columns map to a SINGLE coded obs whose answer drives a row of
   -- tick columns:
-  --   * Delivery Type      -> SVD / Caesarean / Forceps-Vacuum
-  --   * AMTSL (checkbox)   -> Uterotonic code (1=Oxytocin,2=Misoprostol,3=Ergometrine)
+  --   * Mode of Delivery   -> SVD / Caesarean (emergency or elective) /
+  --                           Forceps-Vacuum / Other procedures (assisted breech)
+  --   * Uterotonic within one minute -> Uterotonic code (1=Oxytocin,
+  --                           2=Misoprostol,3=Ergometrine); Other -> uterotonic_other
   --   * Placenta Delivered -> CCT tick
   --   * Outcome            -> Alive tick / Still-birth (Fresh/Macerated)
   --   * each complication  -> present tick; "Referred" if its answer = Referred
@@ -31,7 +33,7 @@ proc: BEGIN
   --   * vaccinated_at_birth -> comma list of birth vaccines given (1=BCG date,
   --     2=bOPV/Polio-0 date, 3=HBV from Essential NB Care)
   --
-  -- Paper columns 7,11,12,15,16,17,18,19,30,31,34,37,39,40,41,45,46,47,48,49,50,
+  -- Paper columns 7,11,15,16,17,18,19,30,31,34,37,39,40,41,45,46,47,48,49,50,
   -- 51,52,53,54,55,56,57,58,59,60,61,62,63,64 have no clean source field on the
   -- current Delivery Summary form and are written as NULL (see sp_init_etl).
   DECLARE start_time BIGINT;
@@ -40,8 +42,8 @@ proc: BEGIN
   DECLARE c_form           INT;  -- Delivery Summary form 1d1c5df2-…
   -- form obs concepts (resolved from uuids)
   DECLARE c_delivery_dt    INT;  -- Date and Time of Birth    7a1b2c3d-…
-  DECLARE c_delivery_type  INT;  -- Delivery Type             b6071829-…
-  DECLARE c_amtsl          INT;  -- AMTSL (checkbox)          d1a2b3c4-…
+  DECLARE c_delivery_type  INT;  -- Mode of Delivery          2392bb08-…
+  DECLARE c_amtsl          INT;  -- Uterotonic within 1 min   d1a2b3c4-…
   DECLARE c_placenta       INT;  -- Placenta Delivered By     dba9b7fa-…
   DECLARE c_outcome        INT;  -- Outcome                   8e50019b-…
   DECLARE c_apgar1         INT;  -- APGAR 1 min               159603
@@ -65,10 +67,13 @@ proc: BEGIN
   DECLARE c_remark         INT;  -- Remark                    161011
   DECLARE c_delivered_by   INT;  -- Delivered by              c5f9623a-…
   -- specific answer concepts for the coded tick columns
-  DECLARE a_svd            INT;  -- Normal Delivery           c7182930-…
-  DECLARE a_caesarean      INT;  -- Cesarean Section          f0415263-…
-  DECLARE a_vacuum         INT;  -- Vacuum Delivery           d8293041-…
-  DECLARE a_forceps        INT;  -- PMTCT Forceps delivery    e9304152-…
+  DECLARE a_svd            INT;  -- Spontaneous vaginal delivery 1170
+  DECLARE a_caesarean      INT;  -- Caesarean section, emergency 159739
+  DECLARE a_caesarean_el   INT;  -- Caesarean section, elective  9940841c-…
+  DECLARE a_vacuum         INT;  -- Vacuum assisted delivery     b7b07c42-…
+  DECLARE a_forceps        INT;  -- Forceps assisted delivery    dd55a56d-…
+  DECLARE a_breech         INT;  -- Assisted breech vaginal delivery 1172
+  DECLARE a_uter_other     INT;  -- Other (uterotonic)           5622
   DECLARE a_oxytocin       INT;  -- Oxytocin                  fb2c3d4e-…
   DECLARE a_misoprostol    INT;  -- Misoprostol               0c3d4e5f-…
   DECLARE a_ergometrine    INT;  -- Ergometrine               ea1b2c3d-…
@@ -94,7 +99,7 @@ proc: BEGIN
   SELECT form_id INTO c_form FROM form WHERE uuid = '1d1c5df2-de55-11eb-ba80-0242ac130004' LIMIT 1;
 
   SELECT concept_id INTO c_delivery_dt   FROM concept WHERE uuid = '7a1b2c3d-4e5f-6789-0123-456789abcde0' LIMIT 1;
-  SELECT concept_id INTO c_delivery_type FROM concept WHERE uuid = 'b6071829-0314-2345-6789-012345901234' LIMIT 1;
+  SELECT concept_id INTO c_delivery_type FROM concept WHERE uuid = '2392bb08-2801-4f3e-a59b-f9589d2e7422' LIMIT 1;
   SELECT concept_id INTO c_amtsl         FROM concept WHERE uuid = 'd1a2b3c4-5e6f-4789-8101-23456789abcd' LIMIT 1;
   SELECT concept_id INTO c_placenta      FROM concept WHERE uuid = 'dba9b7fa-e93c-45bb-b8b1-e02be4fe511d' LIMIT 1;
   SELECT concept_id INTO c_outcome       FROM concept WHERE uuid = '8e50019b-d524-4de5-bfb4-a5e5d77dd87c' LIMIT 1;
@@ -135,10 +140,13 @@ proc: BEGIN
     LEAVE proc;
   END IF;
 
-  SELECT concept_id INTO a_svd         FROM concept WHERE uuid = 'c7182930-1425-3456-7890-123456012345' LIMIT 1;
-  SELECT concept_id INTO a_caesarean   FROM concept WHERE uuid = 'f0415263-4758-6789-0123-456789345678' LIMIT 1;
-  SELECT concept_id INTO a_vacuum      FROM concept WHERE uuid = 'd8293041-2536-4567-8901-234567123456' LIMIT 1;
-  SELECT concept_id INTO a_forceps     FROM concept WHERE uuid = 'e9304152-3647-5678-9012-345678234567' LIMIT 1;
+  SELECT concept_id INTO a_svd         FROM concept WHERE uuid = '1170AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_caesarean   FROM concept WHERE uuid = '159739AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_caesarean_el FROM concept WHERE uuid = '9940841c-3758-4679-9123-456890abcd39' LIMIT 1;
+  SELECT concept_id INTO a_vacuum      FROM concept WHERE uuid = 'b7b07c42-7251-4dc3-b10b-82e9fb17e5bd' LIMIT 1;
+  SELECT concept_id INTO a_forceps     FROM concept WHERE uuid = 'dd55a56d-315f-47d4-aba4-e430533cccb8' LIMIT 1;
+  SELECT concept_id INTO a_breech      FROM concept WHERE uuid = '1172AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_uter_other  FROM concept WHERE uuid = '5622AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
   SELECT concept_id INTO a_oxytocin    FROM concept WHERE uuid = 'fb2c3d4e-5061-4b72-9834-6789abcdef02' LIMIT 1;
   SELECT concept_id INTO a_misoprostol FROM concept WHERE uuid = '0c3d4e5f-6172-4c83-a945-789abcdef013' LIMIT 1;
   SELECT concept_id INTO a_ergometrine FROM concept WHERE uuid = 'ea1b2c3d-4f50-4a61-8723-56789abcde01' LIMIT 1;
@@ -188,6 +196,9 @@ proc: BEGIN
   SET c_delivered_by  = IFNULL(c_delivered_by, -1);
   SET a_svd           = IFNULL(a_svd, -1);
   SET a_caesarean     = IFNULL(a_caesarean, -1);
+  SET a_caesarean_el  = IFNULL(a_caesarean_el, -1);
+  SET a_breech        = IFNULL(a_breech, -1);
+  SET a_uter_other    = IFNULL(a_uter_other, -1);
   SET a_vacuum        = IFNULL(a_vacuum, -1);
   SET a_forceps       = IFNULL(a_forceps, -1);
   SET a_oxytocin      = IFNULL(a_oxytocin, -1);
@@ -226,8 +237,13 @@ proc: BEGIN
          OR o.date_created  >= last_sync
          OR o.date_voided   >= last_sync);
 
-  SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_delivery_register r ',
-                  'INNER JOIN _del_affected_enc a ON a.encounter_id = r.encounter_id');
+  -- A full load (last_sync NULL) starts from an empty table.
+  IF last_sync IS NULL THEN
+    SET @s = CONCAT('DELETE FROM `', etl_db, '`.etl_delivery_register');
+  ELSE
+    SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_delivery_register r ',
+                    'INNER JOIN _del_affected_enc a ON a.encounter_id = r.encounter_id');
+  END IF;
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   -- Per-encounter rebuild. The INSERT is wrapped in dynamic SQL only to template
@@ -242,8 +258,8 @@ proc: BEGIN
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_delivery_register (
     encounter_id, patient_id, uuid,
     mrn, mother_name, age, kebele,
-    delivery_datetime, svd, caesarean, forceps_vacuum,
-    uterotonic_code, cct,
+    delivery_datetime, svd, caesarean, forceps_vacuum, other_mode,
+    uterotonic_code, uterotonic_other, cct,
     eclampsia, aph, pph, other_obstetric, referred,
     alive, apgar_1_5, sex, weight_grams, still_birth,
     vitamin_k, ttc_eye, vaccinated_at_birth,
@@ -265,8 +281,8 @@ proc: BEGIN
       TIMESTAMPDIFF(YEAR, p.birthdate, IFNULL(DATE(c.delivery_datetime), fn_local_date(e.encounter_datetime))) AS age,
       pa.address5                                                          AS kebele,
       c.delivery_datetime,
-      c.svd, c.caesarean, c.forceps_vacuum,
-      c.uterotonic_code, c.cct,
+      c.svd, c.caesarean, c.forceps_vacuum, c.other_mode,
+      c.uterotonic_code, c.uterotonic_other, c.cct,
       c.eclampsia, c.aph, c.pph, c.other_obstetric, c.referred,
       c.alive, c.apgar_1_5, c.sex, c.weight_grams, c.still_birth,
       c.vitamin_k, c.ttc_eye, c.vaccinated_at_birth,
@@ -289,13 +305,15 @@ proc: BEGIN
         e.patient_id,
         MAX(IF(o.concept_id = ', c_delivery_dt, ', o.value_datetime + INTERVAL 3 HOUR, NULL)) AS delivery_datetime,
         MAX(IF(o.concept_id = ', c_delivery_type, ' AND o.value_coded = ', a_svd,       ', _utf8mb4 0xE2889A, NULL)) AS svd,
-        MAX(IF(o.concept_id = ', c_delivery_type, ' AND o.value_coded = ', a_caesarean, ', _utf8mb4 0xE2889A, NULL)) AS caesarean,
+        MAX(IF(o.concept_id = ', c_delivery_type, ' AND o.value_coded IN (', a_caesarean, ', ', a_caesarean_el, '), _utf8mb4 0xE2889A, NULL)) AS caesarean,
         MAX(IF(o.concept_id = ', c_delivery_type, ' AND o.value_coded IN (', a_vacuum, ', ', a_forceps, '), _utf8mb4 0xE2889A, NULL)) AS forceps_vacuum,
+        MAX(IF(o.concept_id = ', c_delivery_type, ' AND o.value_coded = ', a_breech, ', _utf8mb4 0xE2889A, NULL)) AS other_mode,
         NULLIF(TRIM(BOTH '','' FROM CONCAT_WS('','',
           MAX(IF(o.concept_id = ', c_amtsl, ' AND o.value_coded = ', a_oxytocin,    ', ''1'', NULL)),
           MAX(IF(o.concept_id = ', c_amtsl, ' AND o.value_coded = ', a_misoprostol, ', ''2'', NULL)),
           MAX(IF(o.concept_id = ', c_amtsl, ' AND o.value_coded = ', a_ergometrine, ', ''3'', NULL))
         )), '''') AS uterotonic_code,
+        MAX(IF(o.concept_id = ', c_amtsl, ' AND o.value_coded = ', a_uter_other, ', _utf8mb4 0xE2889A, NULL)) AS uterotonic_other,
         MAX(IF(o.concept_id = ', c_placenta, ' AND o.value_coded = ', a_cct, ', _utf8mb4 0xE2889A, NULL)) AS cct,
         MAX(IF(o.concept_id = ', c_eclampsia,   ', _utf8mb4 0xE2889A, NULL)) AS eclampsia,
         MAX(IF(o.concept_id = ', c_aph,         ', _utf8mb4 0xE2889A, NULL)) AS aph,
@@ -350,7 +368,9 @@ proc: BEGIN
     svd                 = new_row.svd,
     caesarean           = new_row.caesarean,
     forceps_vacuum      = new_row.forceps_vacuum,
+    other_mode          = new_row.other_mode,
     uterotonic_code     = new_row.uterotonic_code,
+    uterotonic_other    = new_row.uterotonic_other,
     cct                 = new_row.cct,
     eclampsia           = new_row.eclampsia,
     aph                 = new_row.aph,

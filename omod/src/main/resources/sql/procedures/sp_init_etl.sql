@@ -178,13 +178,10 @@ BEGIN
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   -- 5. etl_abortion_care_register (full current shape) -----------------
-  --    Row-per-CAC-encounter (one Comprehensive Abortion Care visit = one
-  --    row). Source form: "Comprehensive Abortion Care" (uuid
-  --    68bd7f46-177c-44b3-a6fa-0ef05b32d89b).
-  --    Paper-register columns 8 (No. of previous abortions) and 29 (HIV
-  --    test received with post test counseling) have no clean source field
-  --    on the current form and are intentionally always NULL (declared so
-  --    the report SQL can reference them): prev_abortions, hiv_posttest_counsel.
+  --    One row per "Safe Abortion" form encounter (uuid
+  --    1e55759a-04ca-4c6f-9d26-d7fbf1497e34); see
+  --    sp_populate_etl_abortion_care_register for the field of each column.
+  --    evac_ec (E&C) has no field on the form and is always NULL.
   SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_abortion_care_register (',
     'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
     'patient_id            INT(11)      NOT NULL,',
@@ -197,14 +194,14 @@ BEGIN
     'gestational_age       INT(11)      DEFAULT NULL,',
     'gravida               INT(11)      DEFAULT NULL,',
     'para                  INT(11)      DEFAULT NULL,',
-    'prev_abortions        INT(11)      DEFAULT NULL,',   -- col 8: always NULL (no source)
+    'prev_abortions        INT(11)      DEFAULT NULL,',
     -- service given
     'safe_abortion_care    VARCHAR(10)  DEFAULT NULL,',
     'post_abortion_care    VARCHAR(10)  DEFAULT NULL,',
-    'diagnosis_reason      VARCHAR(255) DEFAULT NULL,',
+    'diagnosis_reason      VARCHAR(1000) DEFAULT NULL,',
     -- type of uterine evacuation (single coded obs; one tick column each)
     'evac_mva              VARCHAR(10)  DEFAULT NULL,',
-    'evac_ec               VARCHAR(10)  DEFAULT NULL,',
+    'evac_ec               VARCHAR(10)  DEFAULT NULL,',   -- always NULL (no source)
     'evac_ma               VARCHAR(10)  DEFAULT NULL,',
     'evac_de               VARCHAR(10)  DEFAULT NULL,',
     'evac_other            VARCHAR(255) DEFAULT NULL,',
@@ -212,21 +209,21 @@ BEGIN
     'managed_outpatient    VARCHAR(10)  DEFAULT NULL,',
     'managed_inpatient     VARCHAR(10)  DEFAULT NULL,',
     'referred              VARCHAR(10)  DEFAULT NULL,',
-    'drugs_dose            VARCHAR(255) DEFAULT NULL,',
+    'drugs_dose            VARCHAR(1000) DEFAULT NULL,',
     -- post abortion contraception
     'counseled             VARCHAR(10)  DEFAULT NULL,',
     'expressed_desire      VARCHAR(10)  DEFAULT NULL,',
     'new_acceptor          VARCHAR(10)  DEFAULT NULL,',
     'repeat_acceptor       VARCHAR(10)  DEFAULT NULL,',
-    'contraceptive_method  VARCHAR(255) DEFAULT NULL,',
+    'contraceptive_method  VARCHAR(1000) DEFAULT NULL,',
     -- HIV assessment
     'hiv_test_accepted     VARCHAR(10)  DEFAULT NULL,',
     'target_population     VARCHAR(255) DEFAULT NULL,',
     'hiv_test_result       VARCHAR(20)  DEFAULT NULL,',
-    'hiv_posttest_counsel  VARCHAR(10)  DEFAULT NULL,', -- col 29: always NULL (no source)
+    'hiv_posttest_counsel  VARCHAR(10)  DEFAULT NULL,',
     'hiv_linked_art        VARCHAR(10)  DEFAULT NULL,',
     -- outcome
-    'complications         VARCHAR(255) DEFAULT NULL,',
+    'complications         VARCHAR(1000) DEFAULT NULL,',
     'death                 VARCHAR(10)  DEFAULT NULL,',
     'other_treatment       VARCHAR(10)  DEFAULT NULL,',
     'other_service_code    VARCHAR(255) DEFAULT NULL,',
@@ -239,6 +236,19 @@ BEGIN
     'INDEX(patient_id))',
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  -- Widens the joined text columns of an abortion care register created with
+  -- VARCHAR(255) ones.
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = etl_db AND table_name = 'etl_abortion_care_register'
+               AND column_name = 'diagnosis_reason' AND character_maximum_length < 1000) THEN
+    SET @s = CONCAT('ALTER TABLE `', etl_db, '`.etl_abortion_care_register ',
+                    'MODIFY diagnosis_reason VARCHAR(1000) DEFAULT NULL, ',
+                    'MODIFY drugs_dose VARCHAR(1000) DEFAULT NULL, ',
+                    'MODIFY contraceptive_method VARCHAR(1000) DEFAULT NULL, ',
+                    'MODIFY complications VARCHAR(1000) DEFAULT NULL');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+  END IF;
 
   -- 6. etl_delivery_register (full current shape) ----------------------
   --    Row-per-delivery-encounter (one Delivery Summary visit = one row).
@@ -277,9 +287,10 @@ BEGIN
     'caesarean             VARCHAR(10)  DEFAULT NULL,',          -- (9)
     'forceps_vacuum        VARCHAR(10)  DEFAULT NULL,',          -- (10)
     'episiotomy            VARCHAR(10)  DEFAULT NULL,',          -- (11) always NULL
-    'other_mode            VARCHAR(10)  DEFAULT NULL,',          -- (12) always NULL
+    'other_mode            VARCHAR(10)  DEFAULT NULL,',          -- (12) assisted breech
     -- active management of 3rd stage labour
     'uterotonic_code       VARCHAR(20)  DEFAULT NULL,',          -- (13)
+    'uterotonic_other      VARCHAR(10)  DEFAULT NULL,',          -- other uterotonic given
     'cct                   VARCHAR(10)  DEFAULT NULL,',          -- (14)
     -- maternal status
     'maternal_stable       VARCHAR(10)  DEFAULT NULL,',          -- (15) always NULL
@@ -349,6 +360,15 @@ BEGIN
     'INDEX(patient_id))',
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  -- Adds uterotonic_other to a delivery register created before it existed.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = etl_db AND table_name = 'etl_delivery_register'
+                   AND column_name = 'uterotonic_other') THEN
+    SET @s = CONCAT('ALTER TABLE `', etl_db, '`.etl_delivery_register ',
+                    'ADD COLUMN uterotonic_other VARCHAR(10) DEFAULT NULL AFTER uterotonic_code');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+  END IF;
 
   -- 7. etl_family_planning_register (full current shape) ---------------
   --    Row-per-FP-visit-encounter (one Family Planning Register visit =
@@ -762,6 +782,28 @@ BEGIN
     'known_hypertensive    VARCHAR(10)  DEFAULT NULL,',
     'dm_eligible           VARCHAR(10)  DEFAULT NULL,',
     'was_referred          VARCHAR(10)  DEFAULT NULL,',
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(visit_date),',
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  -- 15. etl_post_abortion_fp (full current shape) ------------------------
+  --    One row per encounter that recorded a family planning method after
+  --    an abortion: a "Safe Abortion" form encounter with an accepted or
+  --    post-abortion contraceptive method, or a "Family Planning" form
+  --    encounter with a method and its Type of abortion, Type of evacuation
+  --    or Post abortion contraception filled. method_codes lists the method
+  --    categories given, comma-separated: OC, INJ, IMP, IUCD, TL, VAS, OTH.
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_post_abortion_fp (',
+    'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'uuid                  CHAR(38),',
+    'visit_date            DATE,',
+    'source_form           VARCHAR(30)  DEFAULT NULL,',
+    'method_codes          VARCHAR(100) DEFAULT NULL,',
     'date_created          DATETIME     NOT NULL,',
     'date_last_modified    DATETIME,',
     'voided                INT(11),',

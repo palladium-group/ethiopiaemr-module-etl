@@ -143,6 +143,22 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20261204-0021-find-changed-encounters" author="palladium" runOnChange="true">
+        <comment>Install sp_etl_find_changed_encounters — the encounters of the caller's forms changed since a sync, for the incremental populate procedures</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_etl_find_changed_encounters</sql>
+        <sqlFile path="sql/procedures/sp_etl_find_changed_encounters.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
+    <changeSet id="ethiopiaemretl-20261204-0020-post-abortion-fp" author="palladium" runOnChange="true">
+        <comment>Install sp_populate_etl_post_abortion_fp (incremental, row-per-encounter family planning methods recorded after an abortion on the Safe Abortion and Family Planning forms)</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_post_abortion_fp</sql>
+        <sqlFile path="sql/procedures/sp_populate_etl_post_abortion_fp.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250522-0002-all-etl" author="palladium" runOnChange="true">
         <comment>Install sp_populate_all_etl master procedure (reads last_sync from log)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_all_etl</sql>
@@ -253,6 +269,33 @@
             PREPARE etl_imm_reload FROM @etl_imm_reload;
             EXECUTE etl_imm_reload;
             DEALLOCATE PREPARE etl_imm_reload;
+        </sql>
+    </changeSet>
+
+    <!-- ================================================================
+         7. Rebuild etl_delivery_register and etl_abortion_care_register
+            once after they moved to the current Mode of Delivery concept
+            and the Safe Abortion form. Removing their sync-log rows makes
+            the next sync a full load, which empties each table and rebuilds
+            it, so rows from the old mapping and the retired Comprehensive
+            Abortion Care form are dropped. Runs once; a fresh install has
+            no ETL schema: MARK_RAN.
+         ================================================================ -->
+    <changeSet id="ethiopiaemretl-20261204-0022-reload-delivery-abortion-care" author="palladium">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM information_schema.tables
+                WHERE table_schema = CONCAT(DATABASE(), '_etl')
+                  AND table_name = 'etl_sync_log'
+            </sqlCheck>
+        </preConditions>
+        <comment>Clear the etl_delivery_register and etl_abortion_care_register sync-log rows so the next sync fully rebuilds them</comment>
+        <sql>
+            SET @etl_mch_reload = CONCAT('DELETE FROM `', DATABASE(), '_etl`.etl_sync_log ',
+                                         'WHERE table_name IN (''etl_delivery_register'', ''etl_abortion_care_register'')');
+            PREPARE etl_mch_reload FROM @etl_mch_reload;
+            EXECUTE etl_mch_reload;
+            DEALLOCATE PREPARE etl_mch_reload;
         </sql>
     </changeSet>
 

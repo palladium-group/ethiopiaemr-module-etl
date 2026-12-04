@@ -5,10 +5,10 @@ proc: BEGIN
   -- Form" encounter (uuid ff723d59-0650-4b84-858d-c1045b690683) of a
   -- non-voided patient.
   --
-  -- Rebuilds every Central Triage encounter whose encounter, obs, person or
-  -- patient changed since last_sync (all encounters when last_sync is NULL):
-  -- its row is deleted, then re-inserted unless the encounter or patient is
-  -- voided. Each column holds the encounter's latest non-voided obs of its
+  -- Rebuilds the Central Triage encounters sp_etl_find_changed_encounters
+  -- returns for last_sync: each row is deleted, then re-inserted unless the
+  -- encounter or patient is voided. A full load (last_sync NULL) first empties
+  -- the table. Each column holds the encounter's latest non-voided obs of its
   -- concept.
   --
   -- When the form is not installed, logs etl_central_triage as 'skipped' and
@@ -81,36 +81,19 @@ proc: BEGIN
                              ' WHEN ', c_yes, ' THEN ''Yes'' WHEN ', c_no, ' THEN ''No'' END');
 
   -- Central Triage encounters to rebuild.
-  DROP TEMPORARY TABLE IF EXISTS _ct_affected_encounters;
-  CREATE TEMPORARY TABLE _ct_affected_encounters (encounter_id INT(11) PRIMARY KEY);
+  DROP TEMPORARY TABLE IF EXISTS _etl_forms;
+  CREATE TEMPORARY TABLE _etl_forms (form_id INT(11) PRIMARY KEY);
+  INSERT INTO _etl_forms (form_id) VALUES (c_form);
+  DROP TEMPORARY TABLE IF EXISTS _etl_changed_enc;
+  CREATE TEMPORARY TABLE _etl_changed_enc (encounter_id INT(11) PRIMARY KEY);
+  CALL sp_etl_find_changed_encounters(last_sync);
 
   IF last_sync IS NULL THEN
-    INSERT INTO _ct_affected_encounters (encounter_id)
-    SELECT e.encounter_id FROM encounter e WHERE e.form_id = c_form;
+    SET @s = CONCAT('DELETE FROM `', etl_db, '`.etl_central_triage');
   ELSE
-    INSERT IGNORE INTO _ct_affected_encounters (encounter_id)
-    SELECT e.encounter_id FROM encounter e
-    WHERE e.form_id = c_form
-      AND (e.date_created >= last_sync OR e.date_changed >= last_sync OR e.date_voided >= last_sync)
-    UNION
-    SELECT e.encounter_id FROM encounter e
-    INNER JOIN obs o ON o.encounter_id = e.encounter_id
-    WHERE e.form_id = c_form
-      AND (o.date_created >= last_sync OR o.date_voided >= last_sync)
-    UNION
-    SELECT e.encounter_id FROM encounter e
-    INNER JOIN person p ON p.person_id = e.patient_id
-    WHERE e.form_id = c_form
-      AND (p.date_changed >= last_sync OR p.date_voided >= last_sync)
-    UNION
-    SELECT e.encounter_id FROM encounter e
-    INNER JOIN patient pt ON pt.patient_id = e.patient_id
-    WHERE e.form_id = c_form
-      AND (pt.date_changed >= last_sync OR pt.date_voided >= last_sync);
+    SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_central_triage r ',
+                    'INNER JOIN _etl_changed_enc a ON a.encounter_id = r.encounter_id');
   END IF;
-
-  SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_central_triage r ',
-                  'INNER JOIN _ct_affected_encounters a ON a.encounter_id = r.encounter_id');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_central_triage (
@@ -138,7 +121,7 @@ proc: BEGIN
        NULL, e.date_changed) AS date_last_modified,
     0 AS voided
   FROM encounter e
-  INNER JOIN _ct_affected_encounters a ON a.encounter_id = e.encounter_id
+  INNER JOIN _etl_changed_enc a ON a.encounter_id = e.encounter_id
   INNER JOIN patient pt ON pt.patient_id = e.patient_id AND pt.voided = 0
   INNER JOIN person p   ON p.person_id = e.patient_id AND p.voided = 0
   WHERE e.voided = 0
@@ -147,7 +130,8 @@ proc: BEGIN
   SET rows_affected = ROW_COUNT();
   DEALLOCATE PREPARE st;
 
-  DROP TEMPORARY TABLE IF EXISTS _ct_affected_encounters;
+  DROP TEMPORARY TABLE IF EXISTS _etl_changed_enc;
+  DROP TEMPORARY TABLE IF EXISTS _etl_forms;
 
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_sync_log ',
     '(table_name, sync_status, last_sync, duration_ms, records_processed) ',

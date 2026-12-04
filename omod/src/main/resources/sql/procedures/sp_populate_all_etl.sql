@@ -72,6 +72,8 @@ BEGIN
   CALL sp_populate_etl_immunization_form(@w);
   SET @t = 'etl_central_triage';                SET @w = NULL; EXECUTE lk USING @t;
   CALL sp_populate_etl_central_triage(@w);
+  SET @t = 'etl_post_abortion_fp';              SET @w = NULL; EXECUTE lk USING @t;
+  CALL sp_populate_etl_post_abortion_fp(@w);
 
   DEALLOCATE PREPARE lk;
 
