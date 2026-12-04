@@ -48,6 +48,9 @@ BEGIN
   SET @s = CONCAT('DROP TABLE IF EXISTS `', etl_db, '`.etl_central_triage');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  SET @s = CONCAT('DROP TABLE IF EXISTS `', etl_db, '`.etl_post_abortion_fp');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   -- Recreate schema + tables (idempotent; creates them if dropped/missing).
   CALL sp_init_etl();
 

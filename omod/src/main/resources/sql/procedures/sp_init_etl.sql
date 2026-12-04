@@ -777,5 +777,27 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 15. etl_post_abortion_fp (full current shape) ------------------------
+  --    One row per encounter that recorded a family planning method after
+  --    an abortion: a "Safe Abortion" form encounter with an accepted or
+  --    post-abortion contraceptive method, or a "Family Planning" form
+  --    encounter with a method and its Type of abortion, Type of evacuation
+  --    or Post abortion contraception filled. method_codes lists the method
+  --    categories given, comma-separated: OC, INJ, IMP, IUCD, TL, VAS, OTH.
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_post_abortion_fp (',
+    'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'uuid                  CHAR(38),',
+    'visit_date            DATE,',
+    'source_form           VARCHAR(30)  DEFAULT NULL,',
+    'method_codes          VARCHAR(100) DEFAULT NULL,',
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(visit_date),',
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
