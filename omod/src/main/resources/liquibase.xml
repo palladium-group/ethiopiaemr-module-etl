@@ -272,4 +272,31 @@
         </sql>
     </changeSet>
 
+    <!-- ================================================================
+         7. Rebuild etl_delivery_register and etl_abortion_care_register
+            once after they moved to the current Mode of Delivery concept
+            and the Safe Abortion form. Removing their sync-log rows makes
+            the next sync a full load, which empties each table and rebuilds
+            it, so rows from the old mapping and the retired Comprehensive
+            Abortion Care form are dropped. Runs once; a fresh install has
+            no ETL schema: MARK_RAN.
+         ================================================================ -->
+    <changeSet id="ethiopiaemretl-20261204-0022-reload-delivery-abortion-care" author="palladium">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM information_schema.tables
+                WHERE table_schema = CONCAT(DATABASE(), '_etl')
+                  AND table_name = 'etl_sync_log'
+            </sqlCheck>
+        </preConditions>
+        <comment>Clear the etl_delivery_register and etl_abortion_care_register sync-log rows so the next sync fully rebuilds them</comment>
+        <sql>
+            SET @etl_mch_reload = CONCAT('DELETE FROM `', DATABASE(), '_etl`.etl_sync_log ',
+                                         'WHERE table_name IN (''etl_delivery_register'', ''etl_abortion_care_register'')');
+            PREPARE etl_mch_reload FROM @etl_mch_reload;
+            EXECUTE etl_mch_reload;
+            DEALLOCATE PREPARE etl_mch_reload;
+        </sql>
+    </changeSet>
+
 </databaseChangeLog>
