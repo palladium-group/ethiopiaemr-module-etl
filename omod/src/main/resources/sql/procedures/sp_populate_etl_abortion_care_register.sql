@@ -5,20 +5,26 @@ proc: BEGIN
   -- form encounter (uuid 1e55759a-04ca-4c6f-9d26-d7fbf1497e34) that has at
   -- least one obs, of a non-voided patient.
   --
-  -- Rebuilds every Safe Abortion encounter whose encounter, obs, person or
-  -- patient changed since last_sync (all of them when last_sync is NULL).
+  -- Rebuilds the Safe Abortion encounters sp_etl_find_changed_encounters
+  -- returns for last_sync. A full load (last_sync NULL) first empties the table,
+  -- so rows of other forms do not survive it.
   --
   -- Register columns from the form:
   --   gestational_age            Current GA: weeks
   --   safe / post abortion care  Service given (checkbox)
   --   diagnosis_reason           Reason for safe abortion, Diagnosis for post
-  --                              abortion care (its "Other" text when Other),
-  --                              and the Post Abortion Care diagnosis
+  --                              abortion care (its "Other diagnosis, specify"
+  --                              text when Other), and the Post Abortion Care
+  --                              diagnosis
   --   evac_mva / _ma / _de       Abortion procedure: Manual Vacuum Aspiration /
   --                              Medical Abortion / Dilation and Evacuation;
   --                              any other procedure is named in evac_other
-  --                              (its "specify" text when Other). evac_ec has no
-  --                              source and stays NULL.
+  --                              (its "Other abortion procedure, specify" text
+  --                              when Other). evac_ec has no source and stays
+  --                              NULL.
+  -- Both "specify" questions save the same concept (37c943fb); each text is
+  -- matched to its question by obs.form_namespace_and_path, and a text saved
+  -- without a path is used for both.
   --   managed_* / referred /     Managed as: Outpatient / Inpatient / Referred /
   --   counseled                  Counselled
   --   drugs_dose                 each "Medication given" with its "Dose"
@@ -179,38 +185,20 @@ proc: BEGIN
   SET a_yes = IFNULL(a_yes, -1);
 
   -- Safe Abortion encounters to rebuild.
-  DROP TEMPORARY TABLE IF EXISTS _cac_affected_enc;
-  CREATE TEMPORARY TABLE _cac_affected_enc (encounter_id INT(11) PRIMARY KEY);
+  DROP TEMPORARY TABLE IF EXISTS _etl_forms;
+  CREATE TEMPORARY TABLE _etl_forms (form_id INT(11) PRIMARY KEY);
+  INSERT INTO _etl_forms (form_id) VALUES (c_form);
+  DROP TEMPORARY TABLE IF EXISTS _etl_changed_enc;
+  CREATE TEMPORARY TABLE _etl_changed_enc (encounter_id INT(11) PRIMARY KEY);
+  CALL sp_etl_find_changed_encounters(last_sync);
 
   IF last_sync IS NULL THEN
-    INSERT INTO _cac_affected_enc (encounter_id)
-    SELECT e.encounter_id FROM encounter e WHERE e.form_id = c_form;
+    SET @s = CONCAT('DELETE FROM `', etl_db, '`.etl_abortion_care_register');
   ELSE
-    INSERT IGNORE INTO _cac_affected_enc (encounter_id)
-    SELECT e.encounter_id FROM encounter e
-    WHERE e.form_id = c_form
-      AND (e.date_created >= last_sync OR e.date_changed >= last_sync OR e.date_voided >= last_sync)
-    UNION
-    SELECT e.encounter_id FROM encounter e
-    INNER JOIN obs o ON o.encounter_id = e.encounter_id
-    WHERE e.form_id = c_form
-      AND (o.date_created >= last_sync OR o.date_voided >= last_sync)
-    UNION
-    SELECT e.encounter_id FROM encounter e
-    INNER JOIN person p ON p.person_id = e.patient_id
-    WHERE e.form_id = c_form
-      AND (p.date_changed >= last_sync OR p.date_voided >= last_sync)
-    UNION
-    SELECT e.encounter_id FROM encounter e
-    INNER JOIN patient pt ON pt.patient_id = e.patient_id
-    WHERE e.form_id = c_form
-      AND (pt.date_changed >= last_sync OR pt.date_voided >= last_sync);
+    SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_abortion_care_register r ',
+                    'INNER JOIN _etl_changed_enc a ON a.encounter_id = r.encounter_id');
   END IF;
-
-  SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_abortion_care_register r ',
-                  'INNER JOIN _cac_affected_enc a ON a.encounter_id = r.encounter_id');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
-
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_abortion_care_register (
     encounter_id, patient_id, uuid, visit_date,
     mrn, age,
@@ -237,10 +225,10 @@ proc: BEGIN
     c.gestational_age, c.gravida, c.para, c.prev_abortions,
     c.safe_abortion_care, c.post_abortion_care,
     NULLIF(TRIM(CONCAT_WS(''; '', c.reason_safe,
-                          IF(c.diag_post_other = 1, COALESCE(c.other_text, c.diag_post), c.diag_post),
+                          IF(c.diag_post_other = 1, COALESCE(c.diag_other_text, c.diag_post), c.diag_post),
                           c.pac_problem)), '''') AS diagnosis_reason,
     c.evac_mva, NULL AS evac_ec, c.evac_ma, c.evac_de,
-    IF(c.procedure_other = 1, COALESCE(c.other_text, c.procedure_name), c.procedure_name) AS evac_other,
+    IF(c.procedure_other = 1, COALESCE(c.procedure_other_text, c.procedure_name), c.procedure_name) AS evac_other,
     c.managed_outpatient, c.managed_inpatient, c.referred,
     (SELECT GROUP_CONCAT(NULLIF(TRIM(CONCAT_WS('' '', dn.value_text, dd.value_text)), '''')
                          ORDER BY g.obs_id SEPARATOR '', '')
@@ -277,7 +265,10 @@ proc: BEGIN
       MAX(IF(o.concept_id = ', c_reason_safe, ', cn.name, NULL)) AS reason_safe,
       MAX(IF(o.concept_id = ', c_diag_post,   ', cn.name, NULL)) AS diag_post,
       MAX(o.concept_id = ', c_diag_post, ' AND o.value_coded = ', a_other, ') AS diag_post_other,
-      MAX(IF(o.concept_id = ', c_other_text,  ', o.value_text, NULL)) AS other_text,
+      MAX(IF(o.concept_id = ', c_other_text, ' AND (o.form_namespace_and_path IS NULL
+             OR o.form_namespace_and_path LIKE ''%postAbortionDiagnosisOther''), o.value_text, NULL)) AS diag_other_text,
+      MAX(IF(o.concept_id = ', c_other_text, ' AND (o.form_namespace_and_path IS NULL
+             OR o.form_namespace_and_path LIKE ''%abortionProcedureOther''), o.value_text, NULL)) AS procedure_other_text,
       MAX(IF(o.concept_id = ', c_pac_problem, ', cn.name, NULL)) AS pac_problem,
       MAX(IF(o.concept_id = ', c_procedure, ' AND o.value_coded = ', a_mva, ', _utf8mb4 0xE2889A, NULL)) AS evac_mva,
       MAX(IF(o.concept_id = ', c_procedure, ' AND o.value_coded = ', a_ma,  ', _utf8mb4 0xE2889A, NULL)) AS evac_ma,
@@ -306,7 +297,7 @@ proc: BEGIN
       MAX(IF(o.concept_id = ', c_other_tx, ' AND o.value_coded <> ', a_none, ', cn.name, NULL)) AS other_service_code,
       MAX(IF(o.concept_id = ', c_remark, ', o.value_text, NULL)) AS remark
     FROM encounter e
-    INNER JOIN _cac_affected_enc a ON a.encounter_id = e.encounter_id
+    INNER JOIN _etl_changed_enc a ON a.encounter_id = e.encounter_id
     INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
     LEFT JOIN concept_name cn ON cn.concept_id = o.value_coded AND cn.voided = 0 AND cn.locale = ''en'' AND cn.concept_name_type = ''FULLY_SPECIFIED''
     WHERE e.voided = 0
@@ -320,7 +311,8 @@ proc: BEGIN
   SET rows_affected = ROW_COUNT();
   DEALLOCATE PREPARE st;
 
-  DROP TEMPORARY TABLE IF EXISTS _cac_affected_enc;
+  DROP TEMPORARY TABLE IF EXISTS _etl_changed_enc;
+  DROP TEMPORARY TABLE IF EXISTS _etl_forms;
 
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_sync_log ',
     '(table_name, sync_status, last_sync, duration_ms, records_processed) ',

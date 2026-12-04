@@ -198,7 +198,7 @@ BEGIN
     -- service given
     'safe_abortion_care    VARCHAR(10)  DEFAULT NULL,',
     'post_abortion_care    VARCHAR(10)  DEFAULT NULL,',
-    'diagnosis_reason      VARCHAR(255) DEFAULT NULL,',
+    'diagnosis_reason      VARCHAR(1000) DEFAULT NULL,',
     -- type of uterine evacuation (single coded obs; one tick column each)
     'evac_mva              VARCHAR(10)  DEFAULT NULL,',
     'evac_ec               VARCHAR(10)  DEFAULT NULL,',   -- always NULL (no source)
@@ -209,13 +209,13 @@ BEGIN
     'managed_outpatient    VARCHAR(10)  DEFAULT NULL,',
     'managed_inpatient     VARCHAR(10)  DEFAULT NULL,',
     'referred              VARCHAR(10)  DEFAULT NULL,',
-    'drugs_dose            VARCHAR(255) DEFAULT NULL,',
+    'drugs_dose            VARCHAR(1000) DEFAULT NULL,',
     -- post abortion contraception
     'counseled             VARCHAR(10)  DEFAULT NULL,',
     'expressed_desire      VARCHAR(10)  DEFAULT NULL,',
     'new_acceptor          VARCHAR(10)  DEFAULT NULL,',
     'repeat_acceptor       VARCHAR(10)  DEFAULT NULL,',
-    'contraceptive_method  VARCHAR(255) DEFAULT NULL,',
+    'contraceptive_method  VARCHAR(1000) DEFAULT NULL,',
     -- HIV assessment
     'hiv_test_accepted     VARCHAR(10)  DEFAULT NULL,',
     'target_population     VARCHAR(255) DEFAULT NULL,',
@@ -223,7 +223,7 @@ BEGIN
     'hiv_posttest_counsel  VARCHAR(10)  DEFAULT NULL,',
     'hiv_linked_art        VARCHAR(10)  DEFAULT NULL,',
     -- outcome
-    'complications         VARCHAR(255) DEFAULT NULL,',
+    'complications         VARCHAR(1000) DEFAULT NULL,',
     'death                 VARCHAR(10)  DEFAULT NULL,',
     'other_treatment       VARCHAR(10)  DEFAULT NULL,',
     'other_service_code    VARCHAR(255) DEFAULT NULL,',
@@ -236,6 +236,19 @@ BEGIN
     'INDEX(patient_id))',
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  -- Widens the joined text columns of an abortion care register created with
+  -- VARCHAR(255) ones.
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = etl_db AND table_name = 'etl_abortion_care_register'
+               AND column_name = 'diagnosis_reason' AND character_maximum_length < 1000) THEN
+    SET @s = CONCAT('ALTER TABLE `', etl_db, '`.etl_abortion_care_register ',
+                    'MODIFY diagnosis_reason VARCHAR(1000) DEFAULT NULL, ',
+                    'MODIFY drugs_dose VARCHAR(1000) DEFAULT NULL, ',
+                    'MODIFY contraceptive_method VARCHAR(1000) DEFAULT NULL, ',
+                    'MODIFY complications VARCHAR(1000) DEFAULT NULL');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+  END IF;
 
   -- 6. etl_delivery_register (full current shape) ----------------------
   --    Row-per-delivery-encounter (one Delivery Summary visit = one row).
