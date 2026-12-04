@@ -1,199 +1,216 @@
 CREATE PROCEDURE sp_populate_etl_abortion_care_register(IN last_sync DATETIME)
 proc: BEGIN
-  -- Writes into the per-tenant ETL schema CONCAT(DATABASE(), '_etl'). The ETL
-  -- target table is referenced via dynamic SQL because the schema name is
-  -- tenant-specific; the raw OpenMRS source tables (encounter, obs, person, …)
-  -- stay unqualified and resolve to the connected tenant database.
+  -- Fills etl_abortion_care_register in the per-tenant ETL schema
+  -- CONCAT(DATABASE(), '_etl') with one row per non-voided "Safe Abortion"
+  -- form encounter (uuid 1e55759a-04ca-4c6f-9d26-d7fbf1497e34) that has at
+  -- least one obs, of a non-voided patient.
   --
-  -- Source form: "Comprehensive Abortion Care" (uuid
-  -- 68bd7f46-177c-44b3-a6fa-0ef05b32d89b). One CAC visit = one encounter = one
-  -- register row, so this is a per-encounter pivot (no per-patient
-  -- denormalization, unlike the ANC register).
+  -- Rebuilds every Safe Abortion encounter whose encounter, obs, person or
+  -- patient changed since last_sync (all of them when last_sync is NULL).
   --
-  -- Concepts are resolved from uuid -> concept_id at runtime to avoid
-  -- hardcoding numeric ids that may differ per tenant dictionary.
-  --
-  -- Affected-encounter detection is scoped to encounter.form_id of the CAC form
-  -- so a shared concept reused on another form cannot leak non-CAC encounters
-  -- into the register. mrn and provider_name are pulled via single-row
-  -- correlated subqueries (ORDER BY ... LIMIT 1) so multiple identifiers or
-  -- encounter providers cannot multiply the row.
-  --
-  -- Several paper columns map to a SINGLE coded obs whose answer drives a row
-  -- of tick columns (Type of uterine evacuation -> MVA/E&C/MA/D&E/Other;
-  -- Managed as -> Outpatient/Inpatient). For those we compare the coded answer
-  -- to the specific answer concept and emit a tick ("√") / blank.
-  --
-  -- Paper-register columns 8 (No. of previous abortions) and 29 (HIV test
-  -- received with post test counseling) have no source field on the current
-  -- form and are written as NULL (see sp_init_etl).
+  -- Register columns from the form:
+  --   gestational_age            Current GA: weeks
+  --   safe / post abortion care  Service given (checkbox)
+  --   diagnosis_reason           Reason for safe abortion, Diagnosis for post
+  --                              abortion care (its "Other" text when Other),
+  --                              and the Post Abortion Care diagnosis
+  --   evac_mva / _ma / _de       Abortion procedure: Manual Vacuum Aspiration /
+  --                              Medical Abortion / Dilation and Evacuation;
+  --                              any other procedure is named in evac_other
+  --                              (its "specify" text when Other). evac_ec has no
+  --                              source and stays NULL.
+  --   managed_* / referred /     Managed as: Outpatient / Inpatient / Referred /
+  --   counseled                  Counselled
+  --   drugs_dose                 each "Medication given" with its "Dose"
+  --   new / repeat acceptor      Family planning acceptance
+  --   contraceptive_method       Accepted Family Planning methods and Post
+  --                              abortion contraceptive method provided
+  --   hiv_*                      HIV test acceptance (test or retest), result
+  --                              as P / N, post-test counselling, linked to ART
+  --   complications              Medical abortion follow-up complications, and
+  --                              Death; "No" when Complications is None
+  --   death                      Outcome or Complications is Death
+  --   other_treatment / code     Other treatment provided, unless None
   DECLARE start_time BIGINT;
   DECLARE rows_affected INT DEFAULT 0;
   DECLARE etl_db VARCHAR(64);
-  DECLARE c_form           INT;  -- Comprehensive Abortion Care form 68bd7f46-…
-  -- form obs concepts (resolved from uuids)
-  DECLARE c_ga             INT;  -- Gestational Age            163166
-  DECLARE c_gravida        INT;  -- Gravida                    5624
-  DECLARE c_para           INT;  -- Para                       1053
-  DECLARE c_safe_abortion  INT;  -- Safe abortion care        9fa62b0c-…
-  DECLARE c_pac_diagnosis  INT;  -- Post abortion diagnosis text 159395
-  DECLARE c_reason_safe    INT;  -- Reason for safe abortion   164822
-  DECLARE c_diag_post      INT;  -- Diagnosis for post abortion 7573565b-…
-  DECLARE c_evacuation     INT;  -- Type of Evacuation         38e93ecf-…
-  DECLARE c_managed_as     INT;  -- Managed as                 3f4ac2b6-…
-  DECLARE c_referred       INT;  -- Referred                   fa19d295-…
-  DECLARE c_drugs          INT;  -- Drugs provided / dose      161011
-  DECLARE c_counseled      INT;  -- Counseled                  7bc166a9-…
-  DECLARE c_expressed      INT;  -- Expressed desire           f25650b1-…
-  DECLARE c_new_acceptor   INT;  -- New acceptor               2be23aea-…
-  DECLARE c_repeat_accept  INT;  -- Repeat acceptor            5ccacd55-…
-  DECLARE c_contraceptive  INT;  -- Contraceptive provided     d104e207-…
-  DECLARE c_hiv_accepted   INT;  -- HIV test accepted          238bf262-…
-  DECLARE c_target_pop     INT;  -- Target population          b4222c91-…
-  DECLARE c_hiv_result     INT;  -- HIV test result            f1871e41-…
-  DECLARE c_hiv_linked     INT;  -- HIV positive linked to ART cb5b81ab-…
-  DECLARE c_complication   INT;  -- Complication               07b99e83-…
-  DECLARE c_compl_specify  INT;  -- If yes specify             d5150c55-…
-  DECLARE c_died           INT;  -- Died                       108df4bb-…
-  DECLARE c_other_tx       INT;  -- Other treatment provided   b2788bd8-…
-  DECLARE c_other_service  INT;  -- If other service provided  006e477d-…
-  DECLARE c_remark         INT;  -- Remark                     160632
-  -- specific answer concepts for the coded tick columns
-  DECLARE a_evac_mva       INT;  -- MVA                        159728
-  DECLARE a_evac_ec        INT;  -- E & C                      36b907bb-…
-  DECLARE a_evac_ma        INT;  -- MA                         e03a6b8d-…
-  DECLARE a_evac_de        INT;  -- D & C                      1637
-  DECLARE a_managed_out    INT;  -- Outpatient                 160542
-  DECLARE a_managed_in     INT;  -- Inpatient                  160536
-  DECLARE a_yes            INT;  -- Yes                        1065
+  DECLARE c_form            INT;  -- Safe Abortion form 1e55759a-…
+  DECLARE c_service         INT;  -- Service given                     05092384-…
+  DECLARE c_ga              INT;  -- Current GA: weeks                 1438
+  DECLARE c_gravida         INT;  -- Gravida                           5624
+  DECLARE c_para            INT;  -- Para                              ce38ecf3-…
+  DECLARE c_abortions       INT;  -- Abortion (number)                 1823
+  DECLARE c_reason_safe     INT;  -- Reason for safe abortion          4e701071-…
+  DECLARE c_diag_post       INT;  -- Diagnosis for post abortion care  7573565b-…
+  DECLARE c_other_text      INT;  -- Other ..., specify                37c943fb-…
+  DECLARE c_pac_problem     INT;  -- Post Abortion Care diagnosis      012fad59-…
+  DECLARE c_procedure       INT;  -- Abortion procedure                8ecea94d-…
+  DECLARE c_managed_as      INT;  -- Managed as                        3f4ac2b6-…
+  DECLARE c_drug_group      INT;  -- Drug provided and dose (group)    ab141375-…
+  DECLARE c_drug_name       INT;  -- Medication given                  6c122334-…
+  DECLARE c_drug_dose       INT;  -- Dose                              dfe0c863-…
+  DECLARE c_expressed       INT;  -- Expressed desire for FP           f25650b1-…
+  DECLARE c_fp_acceptance   INT;  -- Family planning acceptance        1e6f7081-…
+  DECLARE c_fp_method       INT;  -- Accepted Family Planning methods  3b96324b-…
+  DECLARE c_pac_method      INT;  -- Post abortion contraceptive method d104e207-…
+  DECLARE c_hiv_accepted    INT;  -- HIV test acceptance               d9e0f1a2-…
+  DECLARE c_hiv_result      INT;  -- HIV test result                   e16fa844-…
+  DECLARE c_hiv_counsel     INT;  -- Result received with counselling  159382
+  DECLARE c_hiv_linked      INT;  -- Positive client linked to ART     cb5b81ab-…
+  DECLARE c_target_pop      INT;  -- Target population category        b4222c91-…
+  DECLARE c_outcome         INT;  -- Outcome of CAC/PAC                1880f095-…
+  DECLARE c_complication    INT;  -- Complications (None / Death)      a5e4c8d9-…
+  DECLARE c_ma_complication INT;  -- Medical abortion complications    cbbe975d-…
+  DECLARE c_other_tx        INT;  -- Other treatment provided          006e477d-…
+  DECLARE c_remark          INT;  -- Remarks                           6f789012-…
+  DECLARE a_safe            INT;  -- Safe abortion                     55146024-…
+  DECLARE a_pac             INT;  -- Post abortion care                40c38364-…
+  DECLARE a_mva             INT;  -- Manual Vacuum Aspiration          159728
+  DECLARE a_ma              INT;  -- Medical Abortion                  e03a6b8d-…
+  DECLARE a_de              INT;  -- Dilation and Evacuation           36b907bb-…
+  DECLARE a_proc_other      INT;  -- Other abortion procedures         fdf9bde9-…
+  DECLARE a_outpatient      INT;  -- Outpatient                        160542
+  DECLARE a_inpatient       INT;  -- Inpatient                         160536
+  DECLARE a_referred        INT;  -- Referred                          c4bcc00d-…
+  DECLARE a_counselled      INT;  -- Counselled                        7a8169e4-…
+  DECLARE a_new             INT;  -- New acceptor                      763a1d59-…
+  DECLARE a_repeat          INT;  -- Repeat acceptor                   6bee05c0-…
+  DECLARE a_retest          INT;  -- HIV retest accepted               7164cbb2-…
+  DECLARE a_positive        INT;  -- Positive                          703
+  DECLARE a_negative        INT;  -- Negative                          664
+  DECLARE a_death           INT;  -- Death                             160432
+  DECLARE a_none            INT;  -- None                              1107
+  DECLARE a_other           INT;  -- Other                             5622
+  DECLARE a_yes             INT;  -- Yes                               1065
 
   SET SESSION sql_mode = '';
   SET etl_db = CONCAT(DATABASE(), '_etl');
   SET start_time = UNIX_TIMESTAMP(NOW(3)) * 1000;
   SELECT "Processing abortion care register", CONCAT("Time: ", NOW());
 
-  SELECT form_id INTO c_form FROM form WHERE uuid = '68bd7f46-177c-44b3-a6fa-0ef05b32d89b' LIMIT 1;
+  SELECT form_id INTO c_form FROM form WHERE uuid = '1e55759a-04ca-4c6f-9d26-d7fbf1497e34' LIMIT 1;
 
-  SELECT concept_id INTO c_ga            FROM concept WHERE uuid = '163166AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO c_gravida       FROM concept WHERE uuid = '5624AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO c_para          FROM concept WHERE uuid = '1053AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO c_safe_abortion FROM concept WHERE uuid = '9fa62b0c-9677-482e-9228-521e30e51484' LIMIT 1;
-  SELECT concept_id INTO c_pac_diagnosis FROM concept WHERE uuid = '159395AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO c_reason_safe   FROM concept WHERE uuid = '164822AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO c_diag_post     FROM concept WHERE uuid = '7573565b-d0a4-4c55-aacc-45b4e28c7e72' LIMIT 1;
-  SELECT concept_id INTO c_evacuation    FROM concept WHERE uuid = '38e93ecf-2867-487a-8778-b0429fce9d17' LIMIT 1;
-  SELECT concept_id INTO c_managed_as    FROM concept WHERE uuid = '3f4ac2b6-9cda-4032-8ce4-fa732166b1aa' LIMIT 1;
-  SELECT concept_id INTO c_referred      FROM concept WHERE uuid = 'fa19d295-73cc-4aa5-beb7-f317aa08ce2b' LIMIT 1;
-  SELECT concept_id INTO c_drugs         FROM concept WHERE uuid = '161011AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO c_counseled     FROM concept WHERE uuid = '7bc166a9-8806-4305-9e9b-e4c55f235d0d' LIMIT 1;
-  SELECT concept_id INTO c_expressed     FROM concept WHERE uuid = 'f25650b1-f289-408c-b6aa-c114e554c291' LIMIT 1;
-  SELECT concept_id INTO c_new_acceptor  FROM concept WHERE uuid = '2be23aea-1f11-4db2-ae34-076ef078c5ff' LIMIT 1;
-  SELECT concept_id INTO c_repeat_accept FROM concept WHERE uuid = '5ccacd55-66c4-4e69-949b-4944421780e1' LIMIT 1;
-  SELECT concept_id INTO c_contraceptive FROM concept WHERE uuid = 'd104e207-545e-4895-8130-f00d361fb3e8' LIMIT 1;
-  SELECT concept_id INTO c_hiv_accepted  FROM concept WHERE uuid = '238bf262-1226-4d31-81ac-e81142a98d9f' LIMIT 1;
-  SELECT concept_id INTO c_target_pop    FROM concept WHERE uuid = 'b4222c91-c99a-420b-bfe6-b0719cd93c0a' LIMIT 1;
-  SELECT concept_id INTO c_hiv_result    FROM concept WHERE uuid = 'f1871e41-8238-4c06-9944-b367ac2aea42' LIMIT 1;
-  SELECT concept_id INTO c_hiv_linked    FROM concept WHERE uuid = 'cb5b81ab-bf37-4e9f-9945-7ca5664edb6c' LIMIT 1;
-  SELECT concept_id INTO c_complication  FROM concept WHERE uuid = '07b99e83-e0dc-487a-8cf1-6ef1260f141a' LIMIT 1;
-  SELECT concept_id INTO c_compl_specify FROM concept WHERE uuid = 'd5150c55-988a-4bf8-83dd-284e58cc65d6' LIMIT 1;
-  SELECT concept_id INTO c_died          FROM concept WHERE uuid = '108df4bb-1b8e-4047-8c4b-7dc7eae196a1' LIMIT 1;
-  SELECT concept_id INTO c_other_tx      FROM concept WHERE uuid = 'b2788bd8-6891-4f43-8e4e-0ad4ce0c9fcd' LIMIT 1;
-  SELECT concept_id INTO c_other_service FROM concept WHERE uuid = '006e477d-ac4e-40ab-9160-e48cc93d703c' LIMIT 1;
-  SELECT concept_id INTO c_remark        FROM concept WHERE uuid = '160632AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-
-  -- Guard: the register is scoped to the Comprehensive Abortion Care form so a
-  -- shared concept (e.g. Type of Evacuation) reused on another form/encounter
-  -- type cannot leak non-CAC encounters into the register. If the form is not
-  -- installed, the run is skipped and logged rather than building from every
-  -- encounter.
   IF c_form IS NULL THEN
-    CALL sp_etl_log_not_loaded('etl_abortion_care_register', 'skipped', 'form uuid 68bd7f46-177c-44b3-a6fa-0ef05b32d89b (Comprehensive Abortion Care) not found in form table');
+    CALL sp_etl_log_not_loaded('etl_abortion_care_register', 'skipped', 'form uuid 1e55759a-04ca-4c6f-9d26-d7fbf1497e34 (Safe Abortion) not found in form table');
     LEAVE proc;
   END IF;
 
-  -- Guard: the form's encounter-anchor concept set is what the affected-patient
-  -- detection and HAVING filter rely on. If it is missing
-  -- although the form is installed, the run is logged as failed.
-  IF c_evacuation IS NULL THEN
-    CALL sp_etl_log_not_loaded('etl_abortion_care_register', 'failed', 'concept uuid 38e93ecf-2867-487a-8778-b0429fce9d17 (Type of Evacuation) not found in concept table');
+  SELECT concept_id INTO c_service         FROM concept WHERE uuid = '05092384-4e6f-5598-aa79-6192be5de1af' LIMIT 1;
+
+  -- Service given decides the safe / post abortion care columns. If it is
+  -- missing although the form is installed, the run is logged as failed.
+  IF c_service IS NULL THEN
+    CALL sp_etl_log_not_loaded('etl_abortion_care_register', 'failed', 'concept uuid 05092384-4e6f-5598-aa79-6192be5de1af (Service given) not found in concept table');
     LEAVE proc;
   END IF;
 
-  SELECT concept_id INTO a_evac_mva    FROM concept WHERE uuid = '159728AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO a_evac_ec     FROM concept WHERE uuid = '36b907bb-680f-492a-8eee-dc67eb341c1b' LIMIT 1;
-  SELECT concept_id INTO a_evac_ma     FROM concept WHERE uuid = 'e03a6b8d-c209-4570-a663-7398243fb646' LIMIT 1;
-  SELECT concept_id INTO a_evac_de     FROM concept WHERE uuid = '1637AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO a_managed_out FROM concept WHERE uuid = '160542AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO a_managed_in  FROM concept WHERE uuid = '160536AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
-  SELECT concept_id INTO a_yes         FROM concept WHERE uuid = '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_ga              FROM concept WHERE uuid = '1438AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_gravida         FROM concept WHERE uuid = '5624AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_para            FROM concept WHERE uuid = 'ce38ecf3-10ca-4227-bb48-5db53e9588cd' LIMIT 1;
+  SELECT concept_id INTO c_abortions       FROM concept WHERE uuid = '1823AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_reason_safe     FROM concept WHERE uuid = '4e701071-7970-41e8-a9bb-9e977d6e4753' LIMIT 1;
+  SELECT concept_id INTO c_diag_post       FROM concept WHERE uuid = '7573565b-d0a4-4c55-aacc-45b4e28c7e72' LIMIT 1;
+  SELECT concept_id INTO c_other_text      FROM concept WHERE uuid = '37c943fb-c416-4916-a3b4-fb052d3fe32a' LIMIT 1;
+  SELECT concept_id INTO c_pac_problem     FROM concept WHERE uuid = '012fad59-0be6-4472-815a-f0dd3c70f7ac' LIMIT 1;
+  SELECT concept_id INTO c_procedure       FROM concept WHERE uuid = '8ecea94d-8884-4e76-bc1c-866686acf6d8' LIMIT 1;
+  SELECT concept_id INTO c_managed_as      FROM concept WHERE uuid = '3f4ac2b6-9cda-4032-8ce4-fa732166b1aa' LIMIT 1;
+  SELECT concept_id INTO c_drug_group      FROM concept WHERE uuid = 'ab141375-0146-56ba-92cb-235db973a9c9' LIMIT 1;
+  SELECT concept_id INTO c_drug_name       FROM concept WHERE uuid = '6c122334-4556-2348-6782-0b12345678ab' LIMIT 1;
+  SELECT concept_id INTO c_drug_dose       FROM concept WHERE uuid = 'dfe0c863-4c11-4a34-87da-cb3dc3481ab8' LIMIT 1;
+  SELECT concept_id INTO c_expressed       FROM concept WHERE uuid = 'f25650b1-f289-408c-b6aa-c114e554c291' LIMIT 1;
+  SELECT concept_id INTO c_fp_acceptance   FROM concept WHERE uuid = '1e6f7081-9203-1234-ef01-56789012345a' LIMIT 1;
+  SELECT concept_id INTO c_fp_method       FROM concept WHERE uuid = '3b96324b-c6e9-4361-9709-9f7f25f7c131' LIMIT 1;
+  SELECT concept_id INTO c_pac_method      FROM concept WHERE uuid = 'd104e207-545e-4895-8130-f00d361fb3e8' LIMIT 1;
+  SELECT concept_id INTO c_hiv_accepted    FROM concept WHERE uuid = 'd9e0f1a2-b3c4-4d5e-af67-8b9c0d1e2f3a' LIMIT 1;
+  SELECT concept_id INTO c_hiv_result      FROM concept WHERE uuid = 'e16fa844-c5bf-4a85-9e01-d9a2b1b7528d' LIMIT 1;
+  SELECT concept_id INTO c_hiv_counsel     FROM concept WHERE uuid = '159382AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO c_hiv_linked      FROM concept WHERE uuid = 'cb5b81ab-bf37-4e9f-9945-7ca5664edb6c' LIMIT 1;
+  SELECT concept_id INTO c_target_pop      FROM concept WHERE uuid = 'b4222c91-c99a-420b-bfe6-b0719cd93c0a' LIMIT 1;
+  SELECT concept_id INTO c_outcome         FROM concept WHERE uuid = '1880f095-b88c-4b90-ae1e-3d78023d7cfe' LIMIT 1;
+  SELECT concept_id INTO c_complication    FROM concept WHERE uuid = 'a5e4c8d9-7034-4926-86a6-f3f06bc07f96' LIMIT 1;
+  SELECT concept_id INTO c_ma_complication FROM concept WHERE uuid = 'cbbe975d-92fe-55f2-841e-587f2b73a088' LIMIT 1;
+  SELECT concept_id INTO c_other_tx        FROM concept WHERE uuid = '006e477d-ac4e-40ab-9160-e48cc93d703c' LIMIT 1;
+  SELECT concept_id INTO c_remark          FROM concept WHERE uuid = '6f789012-3456-7890-6f78-901234567890' LIMIT 1;
+  SELECT concept_id INTO a_safe            FROM concept WHERE uuid = '55146024-766d-42dd-bcc6-985a50faedd0' LIMIT 1;
+  SELECT concept_id INTO a_pac             FROM concept WHERE uuid = '40c38364-d773-524a-aa95-dcd0fe39025b' LIMIT 1;
+  SELECT concept_id INTO a_mva             FROM concept WHERE uuid = '159728AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_ma              FROM concept WHERE uuid = 'e03a6b8d-c209-4570-a663-7398243fb646' LIMIT 1;
+  SELECT concept_id INTO a_de              FROM concept WHERE uuid = '36b907bb-680f-492a-8eee-dc67eb341c1b' LIMIT 1;
+  SELECT concept_id INTO a_proc_other      FROM concept WHERE uuid = 'fdf9bde9-3564-4a5b-99e8-495e36839229' LIMIT 1;
+  SELECT concept_id INTO a_outpatient      FROM concept WHERE uuid = '160542AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_inpatient       FROM concept WHERE uuid = '160536AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_referred        FROM concept WHERE uuid = 'c4bcc00d-14b3-56c3-b572-3f2f631216a7' LIMIT 1;
+  SELECT concept_id INTO a_counselled      FROM concept WHERE uuid = '7a8169e4-9060-4a1d-aa33-116629ddd4c8' LIMIT 1;
+  SELECT concept_id INTO a_new             FROM concept WHERE uuid = '763a1d59-f3b5-492a-ba63-f0a1562ce441' LIMIT 1;
+  SELECT concept_id INTO a_repeat          FROM concept WHERE uuid = '6bee05c0-d9e0-4c5f-9a8a-3cbad70fdc9d' LIMIT 1;
+  SELECT concept_id INTO a_retest          FROM concept WHERE uuid = '7164cbb2-bde4-54be-929f-18fed15d8e40' LIMIT 1;
+  SELECT concept_id INTO a_positive        FROM concept WHERE uuid = '703AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_negative        FROM concept WHERE uuid = '664AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_death           FROM concept WHERE uuid = '160432AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_none            FROM concept WHERE uuid = '1107AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_other           FROM concept WHERE uuid = '5622AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
+  SELECT concept_id INTO a_yes             FROM concept WHERE uuid = '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' LIMIT 1;
 
-  -- Default any concept this tenant's dictionary does not contain to -1 (an id
-  -- that never matches an obs) BEFORE the variables are inlined into the dynamic
-  -- INSERT below. A NULL inlined via CONCAT would make the whole statement NULL,
-  -- so PREPARE would fail with a syntax error and the rebuild would silently
-  -- process zero rows. -1 instead just yields an always-blank column. The
-  -- evacuation anchor keeps its own fail-fast guard above.
-  SET c_ga            = IFNULL(c_ga, -1);
-  SET c_gravida       = IFNULL(c_gravida, -1);
-  SET c_para          = IFNULL(c_para, -1);
-  SET c_safe_abortion = IFNULL(c_safe_abortion, -1);
-  SET c_pac_diagnosis = IFNULL(c_pac_diagnosis, -1);
-  SET c_reason_safe   = IFNULL(c_reason_safe, -1);
-  SET c_diag_post     = IFNULL(c_diag_post, -1);
-  SET c_managed_as    = IFNULL(c_managed_as, -1);
-  SET c_referred      = IFNULL(c_referred, -1);
-  SET c_drugs         = IFNULL(c_drugs, -1);
-  SET c_counseled     = IFNULL(c_counseled, -1);
-  SET c_expressed     = IFNULL(c_expressed, -1);
-  SET c_new_acceptor  = IFNULL(c_new_acceptor, -1);
-  SET c_repeat_accept = IFNULL(c_repeat_accept, -1);
-  SET c_contraceptive = IFNULL(c_contraceptive, -1);
-  SET c_hiv_accepted  = IFNULL(c_hiv_accepted, -1);
-  SET c_target_pop    = IFNULL(c_target_pop, -1);
-  SET c_hiv_result    = IFNULL(c_hiv_result, -1);
-  SET c_hiv_linked    = IFNULL(c_hiv_linked, -1);
-  SET c_complication  = IFNULL(c_complication, -1);
-  SET c_compl_specify = IFNULL(c_compl_specify, -1);
-  SET c_died          = IFNULL(c_died, -1);
-  SET c_other_tx      = IFNULL(c_other_tx, -1);
-  SET c_other_service = IFNULL(c_other_service, -1);
-  SET c_remark        = IFNULL(c_remark, -1);
-  SET a_evac_mva      = IFNULL(a_evac_mva, -1);
-  SET a_evac_ec       = IFNULL(a_evac_ec, -1);
-  SET a_evac_ma       = IFNULL(a_evac_ma, -1);
-  SET a_evac_de       = IFNULL(a_evac_de, -1);
-  SET a_managed_out   = IFNULL(a_managed_out, -1);
-  SET a_managed_in    = IFNULL(a_managed_in, -1);
-  SET a_yes           = IFNULL(a_yes, -1);
+  -- A concept missing from this tenant's dictionary becomes -1, which matches
+  -- no obs, so its column stays NULL.
+  SET c_ga = IFNULL(c_ga, -1);                       SET c_gravida = IFNULL(c_gravida, -1);
+  SET c_para = IFNULL(c_para, -1);                   SET c_abortions = IFNULL(c_abortions, -1);
+  SET c_reason_safe = IFNULL(c_reason_safe, -1);     SET c_diag_post = IFNULL(c_diag_post, -1);
+  SET c_other_text = IFNULL(c_other_text, -1);       SET c_pac_problem = IFNULL(c_pac_problem, -1);
+  SET c_procedure = IFNULL(c_procedure, -1);         SET c_managed_as = IFNULL(c_managed_as, -1);
+  SET c_drug_group = IFNULL(c_drug_group, -1);       SET c_drug_name = IFNULL(c_drug_name, -1);
+  SET c_drug_dose = IFNULL(c_drug_dose, -1);         SET c_expressed = IFNULL(c_expressed, -1);
+  SET c_fp_acceptance = IFNULL(c_fp_acceptance, -1); SET c_fp_method = IFNULL(c_fp_method, -1);
+  SET c_pac_method = IFNULL(c_pac_method, -1);       SET c_hiv_accepted = IFNULL(c_hiv_accepted, -1);
+  SET c_hiv_result = IFNULL(c_hiv_result, -1);       SET c_hiv_counsel = IFNULL(c_hiv_counsel, -1);
+  SET c_hiv_linked = IFNULL(c_hiv_linked, -1);       SET c_target_pop = IFNULL(c_target_pop, -1);
+  SET c_outcome = IFNULL(c_outcome, -1);             SET c_complication = IFNULL(c_complication, -1);
+  SET c_ma_complication = IFNULL(c_ma_complication, -1);
+  SET c_other_tx = IFNULL(c_other_tx, -1);           SET c_remark = IFNULL(c_remark, -1);
+  SET a_safe = IFNULL(a_safe, -1);                   SET a_pac = IFNULL(a_pac, -1);
+  SET a_mva = IFNULL(a_mva, -1);                     SET a_ma = IFNULL(a_ma, -1);
+  SET a_de = IFNULL(a_de, -1);                       SET a_proc_other = IFNULL(a_proc_other, -1);
+  SET a_outpatient = IFNULL(a_outpatient, -1);       SET a_inpatient = IFNULL(a_inpatient, -1);
+  SET a_referred = IFNULL(a_referred, -1);           SET a_counselled = IFNULL(a_counselled, -1);
+  SET a_new = IFNULL(a_new, -1);                     SET a_repeat = IFNULL(a_repeat, -1);
+  SET a_retest = IFNULL(a_retest, -1);               SET a_positive = IFNULL(a_positive, -1);
+  SET a_negative = IFNULL(a_negative, -1);           SET a_death = IFNULL(a_death, -1);
+  SET a_none = IFNULL(a_none, -1);                   SET a_other = IFNULL(a_other, -1);
+  SET a_yes = IFNULL(a_yes, -1);
 
-  -- Affected encounters: any CAC encounter whose obs (anchored on the
-  -- evacuation concept presence on the encounter) changed since last_sync. We
-  -- delete + rebuild per affected ENCOUNTER, so editing an obs recomputes the
-  -- whole row.
+  -- Safe Abortion encounters to rebuild.
   DROP TEMPORARY TABLE IF EXISTS _cac_affected_enc;
   CREATE TEMPORARY TABLE _cac_affected_enc (encounter_id INT(11) PRIMARY KEY);
 
-  INSERT INTO _cac_affected_enc (encounter_id)
-  SELECT DISTINCT e.encounter_id
-  FROM encounter e
-  INNER JOIN obs o ON o.encounter_id = e.encounter_id
-  WHERE e.form_id = c_form
-    AND o.concept_id = c_evacuation
-    AND (last_sync IS NULL
-         OR e.date_created  >= last_sync
-         OR e.date_changed  >= last_sync
-         OR e.date_voided   >= last_sync
-         OR o.date_created  >= last_sync
-         OR o.date_voided   >= last_sync);
+  IF last_sync IS NULL THEN
+    INSERT INTO _cac_affected_enc (encounter_id)
+    SELECT e.encounter_id FROM encounter e WHERE e.form_id = c_form;
+  ELSE
+    INSERT IGNORE INTO _cac_affected_enc (encounter_id)
+    SELECT e.encounter_id FROM encounter e
+    WHERE e.form_id = c_form
+      AND (e.date_created >= last_sync OR e.date_changed >= last_sync OR e.date_voided >= last_sync)
+    UNION
+    SELECT e.encounter_id FROM encounter e
+    INNER JOIN obs o ON o.encounter_id = e.encounter_id
+    WHERE e.form_id = c_form
+      AND (o.date_created >= last_sync OR o.date_voided >= last_sync)
+    UNION
+    SELECT e.encounter_id FROM encounter e
+    INNER JOIN person p ON p.person_id = e.patient_id
+    WHERE e.form_id = c_form
+      AND (p.date_changed >= last_sync OR p.date_voided >= last_sync)
+    UNION
+    SELECT e.encounter_id FROM encounter e
+    INNER JOIN patient pt ON pt.patient_id = e.patient_id
+    WHERE e.form_id = c_form
+      AND (pt.date_changed >= last_sync OR pt.date_voided >= last_sync);
+  END IF;
 
   SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_abortion_care_register r ',
                   'INNER JOIN _cac_affected_enc a ON a.encounter_id = r.encounter_id');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
-  -- Per-encounter rebuild. The INSERT is wrapped in dynamic SQL only to
-  -- template the ETL target schema; concept ids are inlined via CONCAT. Literal
-  -- single quotes inside are doubled ('') for CONCAT. ON DUPLICATE KEY UPDATE
-  -- uses a derived-table alias (new_row) instead of the deprecated VALUES().
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_abortion_care_register (
     encounter_id, patient_id, uuid, visit_date,
     mrn, age,
@@ -206,127 +223,99 @@ proc: BEGIN
     complications, death, other_treatment, other_service_code, remarks, provider_name,
     date_created, date_last_modified, voided
   )
-  SELECT * FROM (
+  SELECT
+    c.encounter_id,
+    c.patient_id,
+    e.uuid,
+    fn_local_date(e.encounter_datetime) AS visit_date,
+    (SELECT hid.identifier FROM patient_identifier hid
+       WHERE hid.patient_id = c.patient_id AND hid.voided = 0
+         AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
+       ORDER BY hid.preferred DESC, hid.patient_identifier_id
+       LIMIT 1) AS mrn,
+    TIMESTAMPDIFF(YEAR, p.birthdate, fn_local_date(e.encounter_datetime)) AS age,
+    c.gestational_age, c.gravida, c.para, c.prev_abortions,
+    c.safe_abortion_care, c.post_abortion_care,
+    NULLIF(TRIM(CONCAT_WS(''; '', c.reason_safe,
+                          IF(c.diag_post_other = 1, COALESCE(c.other_text, c.diag_post), c.diag_post),
+                          c.pac_problem)), '''') AS diagnosis_reason,
+    c.evac_mva, NULL AS evac_ec, c.evac_ma, c.evac_de,
+    IF(c.procedure_other = 1, COALESCE(c.other_text, c.procedure_name), c.procedure_name) AS evac_other,
+    c.managed_outpatient, c.managed_inpatient, c.referred,
+    (SELECT GROUP_CONCAT(NULLIF(TRIM(CONCAT_WS('' '', dn.value_text, dd.value_text)), '''')
+                         ORDER BY g.obs_id SEPARATOR '', '')
+       FROM obs g
+       LEFT JOIN obs dn ON dn.obs_group_id = g.obs_id AND dn.voided = 0 AND dn.concept_id = ', c_drug_name, '
+       LEFT JOIN obs dd ON dd.obs_group_id = g.obs_id AND dd.voided = 0 AND dd.concept_id = ', c_drug_dose, '
+      WHERE g.encounter_id = c.encounter_id AND g.voided = 0 AND g.concept_id = ', c_drug_group, ') AS drugs_dose,
+    c.counseled, c.expressed_desire, c.new_acceptor, c.repeat_acceptor, c.contraceptive_method,
+    c.hiv_test_accepted, c.target_population, c.hiv_test_result, c.hiv_posttest_counsel, c.hiv_linked_art,
+    COALESCE(NULLIF(TRIM(CONCAT_WS('', '', c.ma_complications, IF(c.complication_death = 1, ''Death'', NULL))), ''''),
+             IF(c.complication_none = 1, ''No'', NULL)) AS complications,
+    IF(c.outcome_death = 1 OR c.complication_death = 1, _utf8mb4 0xE2889A, NULL) AS death,
+    c.other_treatment, c.other_service_code, c.remark AS remarks,
+    (SELECT TRIM(CONCAT_WS('' '', prov_pn.given_name, prov_pn.family_name))
+       FROM encounter_provider ep
+       INNER JOIN provider prov ON prov.provider_id = ep.provider_id
+       LEFT JOIN person_name prov_pn ON prov_pn.person_id = prov.person_id AND prov_pn.voided = 0 AND prov_pn.preferred = 1
+       WHERE ep.encounter_id = c.encounter_id AND ep.voided = 0
+       ORDER BY ep.encounter_provider_id
+       LIMIT 1) AS provider_name,
+    e.date_created,
+    IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed) AS date_last_modified,
+    0 AS voided
+  FROM (
     SELECT
-      c.encounter_id,
-      c.patient_id,
-      e.uuid,
-      fn_local_date(e.encounter_datetime)                                      AS visit_date,
-      (SELECT hid.identifier FROM patient_identifier hid
-         WHERE hid.patient_id = c.patient_id AND hid.voided = 0
-           AND hid.identifier_type = (SELECT patient_identifier_type_id FROM patient_identifier_type WHERE uuid = ''cce42242-9e55-40a6-8739-1e6be1369bbe'' LIMIT 1)
-         ORDER BY hid.preferred DESC, hid.patient_identifier_id
-         LIMIT 1)                                                     AS mrn,
-      TIMESTAMPDIFF(YEAR, p.birthdate, fn_local_date(e.encounter_datetime))    AS age,
-      c.gestational_age,
-      c.gravida,
-      c.para,
-      NULL AS prev_abortions,                                         -- col 8: no source
-      c.safe_abortion_care,
-      IF(c.diag_post IS NOT NULL OR c.pac_diagnosis IS NOT NULL, _utf8mb4 0xE2889A, NULL) AS post_abortion_care,
-      TRIM(CONCAT_WS('' '', c.reason_safe, c.diag_post, c.pac_diagnosis)) AS diagnosis_reason,
-      c.evac_mva, c.evac_ec, c.evac_ma, c.evac_de, c.evac_other,
-      c.managed_outpatient, c.managed_inpatient, c.referred, c.drugs_dose,
-      c.counseled, c.expressed_desire, c.new_acceptor, c.repeat_acceptor, c.contraceptive_method,
-      c.hiv_test_accepted, c.target_population, c.hiv_test_result,
-      NULL AS hiv_posttest_counsel,                                   -- col 29: no source
-      c.hiv_linked_art,
-      TRIM(CONCAT_WS('' '', c.complication, c.compl_specify))         AS complications,
-      c.died AS death, c.other_treatment, c.other_service_code, c.remark AS remarks,
-      (SELECT TRIM(CONCAT_WS('' '', prov_pn.given_name, prov_pn.family_name))
-         FROM encounter_provider ep
-         INNER JOIN provider prov ON prov.provider_id = ep.provider_id
-         LEFT JOIN person_name prov_pn ON prov_pn.person_id = prov.person_id AND prov_pn.voided = 0 AND prov_pn.preferred = 1
-         WHERE ep.encounter_id = c.encounter_id AND ep.voided = 0
-         ORDER BY ep.encounter_provider_id
-         LIMIT 1)                                                     AS provider_name,
-      e.date_created,
-      IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed) AS date_last_modified,
-      0 AS voided
-    FROM (
-      SELECT
-        e.encounter_id,
-        e.patient_id,
-        MAX(IF(o.concept_id = ', c_ga,            ', o.value_numeric, NULL)) AS gestational_age,
-        MAX(IF(o.concept_id = ', c_gravida,       ', o.value_numeric, NULL)) AS gravida,
-        MAX(IF(o.concept_id = ', c_para,          ', o.value_numeric, NULL)) AS para,
-        MAX(IF(o.concept_id = ', c_safe_abortion, ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS safe_abortion_care,
-        MAX(IF(o.concept_id = ', c_reason_safe,   ', cn.name, NULL)) AS reason_safe,
-        MAX(IF(o.concept_id = ', c_diag_post,     ', cn.name, NULL)) AS diag_post,
-        MAX(IF(o.concept_id = ', c_pac_diagnosis, ', o.value_text, NULL)) AS pac_diagnosis,
-        MAX(IF(o.concept_id = ', c_evacuation,    ' AND o.value_coded = ', a_evac_mva, ', _utf8mb4 0xE2889A, NULL)) AS evac_mva,
-        MAX(IF(o.concept_id = ', c_evacuation,    ' AND o.value_coded = ', a_evac_ec,  ', _utf8mb4 0xE2889A, NULL)) AS evac_ec,
-        MAX(IF(o.concept_id = ', c_evacuation,    ' AND o.value_coded = ', a_evac_ma,  ', _utf8mb4 0xE2889A, NULL)) AS evac_ma,
-        MAX(IF(o.concept_id = ', c_evacuation,    ' AND o.value_coded = ', a_evac_de,  ', _utf8mb4 0xE2889A, NULL)) AS evac_de,
-        MAX(IF(o.concept_id = ', c_evacuation,    ' AND o.value_coded NOT IN (', a_evac_mva, ', ', a_evac_ec, ', ', a_evac_ma, ', ', a_evac_de, '), cn.name, NULL)) AS evac_other,
-        MAX(IF(o.concept_id = ', c_managed_as,    ' AND o.value_coded = ', a_managed_out, ', _utf8mb4 0xE2889A, NULL)) AS managed_outpatient,
-        MAX(IF(o.concept_id = ', c_managed_as,    ' AND o.value_coded = ', a_managed_in,  ', _utf8mb4 0xE2889A, NULL)) AS managed_inpatient,
-        MAX(IF(o.concept_id = ', c_referred,      ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS referred,
-        MAX(IF(o.concept_id = ', c_drugs,         ', o.value_text, NULL)) AS drugs_dose,
-        MAX(IF(o.concept_id = ', c_counseled,     ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS counseled,
-        MAX(IF(o.concept_id = ', c_expressed,     ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS expressed_desire,
-        MAX(IF(o.concept_id = ', c_new_acceptor,  ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS new_acceptor,
-        MAX(IF(o.concept_id = ', c_repeat_accept, ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS repeat_acceptor,
-        GROUP_CONCAT(DISTINCT IF(o.concept_id = ', c_contraceptive, ', cn.name, NULL) SEPARATOR '', '') AS contraceptive_method,
-        MAX(IF(o.concept_id = ', c_hiv_accepted,  ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS hiv_test_accepted,
-        GROUP_CONCAT(DISTINCT IF(o.concept_id = ', c_target_pop, ', cn.name, NULL) SEPARATOR '', '') AS target_population,
-        MAX(IF(o.concept_id = ', c_hiv_result,    ', cn.name, NULL)) AS hiv_test_result,
-        MAX(IF(o.concept_id = ', c_hiv_linked,    ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS hiv_linked_art,
-        MAX(IF(o.concept_id = ', c_complication,  ' AND o.value_coded = ', a_yes, ', ''Yes'', NULL)) AS complication,
-        MAX(IF(o.concept_id = ', c_compl_specify, ', o.value_text, NULL)) AS compl_specify,
-        MAX(IF(o.concept_id = ', c_died,          ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS died,
-        MAX(IF(o.concept_id = ', c_other_tx,      ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS other_treatment,
-        MAX(IF(o.concept_id = ', c_other_service, ', cn.name, NULL)) AS other_service_code,
-        MAX(IF(o.concept_id = ', c_remark,        ', o.value_text, NULL)) AS remark
-      FROM encounter e
-      INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
-      LEFT JOIN concept_name cn ON cn.concept_id = o.value_coded AND cn.voided = 0 AND cn.locale = ''en'' AND cn.concept_name_type = ''FULLY_SPECIFIED''
-      WHERE e.voided = 0
-        AND e.encounter_id IN (SELECT encounter_id FROM _cac_affected_enc)
-      GROUP BY e.encounter_id, e.patient_id
-    ) c
-    INNER JOIN encounter e ON e.encounter_id = c.encounter_id
-    INNER JOIN person p    ON p.person_id = c.patient_id AND p.voided = 0
-  ) AS new_row
-  ON DUPLICATE KEY UPDATE
-    patient_id           = new_row.patient_id,
-    uuid                 = new_row.uuid,
-    visit_date           = new_row.visit_date,
-    mrn                  = new_row.mrn,
-    age                  = new_row.age,
-    gestational_age      = new_row.gestational_age,
-    gravida              = new_row.gravida,
-    para                 = new_row.para,
-    safe_abortion_care   = new_row.safe_abortion_care,
-    post_abortion_care   = new_row.post_abortion_care,
-    diagnosis_reason     = new_row.diagnosis_reason,
-    evac_mva             = new_row.evac_mva,
-    evac_ec              = new_row.evac_ec,
-    evac_ma              = new_row.evac_ma,
-    evac_de              = new_row.evac_de,
-    evac_other           = new_row.evac_other,
-    managed_outpatient   = new_row.managed_outpatient,
-    managed_inpatient    = new_row.managed_inpatient,
-    referred             = new_row.referred,
-    drugs_dose           = new_row.drugs_dose,
-    counseled            = new_row.counseled,
-    expressed_desire     = new_row.expressed_desire,
-    new_acceptor         = new_row.new_acceptor,
-    repeat_acceptor      = new_row.repeat_acceptor,
-    contraceptive_method = new_row.contraceptive_method,
-    hiv_test_accepted    = new_row.hiv_test_accepted,
-    target_population    = new_row.target_population,
-    hiv_test_result      = new_row.hiv_test_result,
-    hiv_linked_art       = new_row.hiv_linked_art,
-    complications        = new_row.complications,
-    death                = new_row.death,
-    other_treatment      = new_row.other_treatment,
-    other_service_code   = new_row.other_service_code,
-    remarks              = new_row.remarks,
-    provider_name        = new_row.provider_name,
-    date_created         = new_row.date_created,
-    date_last_modified   = new_row.date_last_modified,
-    voided               = new_row.voided');
+      e.encounter_id,
+      e.patient_id,
+      MAX(IF(o.concept_id = ', c_ga,        ', FLOOR(o.value_numeric), NULL)) AS gestational_age,
+      MAX(IF(o.concept_id = ', c_gravida,   ', FLOOR(o.value_numeric), NULL)) AS gravida,
+      MAX(IF(o.concept_id = ', c_para,      ', FLOOR(o.value_numeric), NULL)) AS para,
+      MAX(IF(o.concept_id = ', c_abortions, ', FLOOR(o.value_numeric), NULL)) AS prev_abortions,
+      MAX(IF(o.concept_id = ', c_service, ' AND o.value_coded = ', a_safe, ', _utf8mb4 0xE2889A, NULL)) AS safe_abortion_care,
+      MAX(IF(o.concept_id = ', c_service, ' AND o.value_coded = ', a_pac,  ', _utf8mb4 0xE2889A, NULL)) AS post_abortion_care,
+      MAX(IF(o.concept_id = ', c_reason_safe, ', cn.name, NULL)) AS reason_safe,
+      MAX(IF(o.concept_id = ', c_diag_post,   ', cn.name, NULL)) AS diag_post,
+      MAX(o.concept_id = ', c_diag_post, ' AND o.value_coded = ', a_other, ') AS diag_post_other,
+      MAX(IF(o.concept_id = ', c_other_text,  ', o.value_text, NULL)) AS other_text,
+      MAX(IF(o.concept_id = ', c_pac_problem, ', cn.name, NULL)) AS pac_problem,
+      MAX(IF(o.concept_id = ', c_procedure, ' AND o.value_coded = ', a_mva, ', _utf8mb4 0xE2889A, NULL)) AS evac_mva,
+      MAX(IF(o.concept_id = ', c_procedure, ' AND o.value_coded = ', a_ma,  ', _utf8mb4 0xE2889A, NULL)) AS evac_ma,
+      MAX(IF(o.concept_id = ', c_procedure, ' AND o.value_coded = ', a_de,  ', _utf8mb4 0xE2889A, NULL)) AS evac_de,
+      MAX(IF(o.concept_id = ', c_procedure, ' AND o.value_coded NOT IN (', a_mva, ', ', a_ma, ', ', a_de, '), cn.name, NULL)) AS procedure_name,
+      MAX(o.concept_id = ', c_procedure, ' AND o.value_coded = ', a_proc_other, ') AS procedure_other,
+      MAX(IF(o.concept_id = ', c_managed_as, ' AND o.value_coded = ', a_outpatient, ', _utf8mb4 0xE2889A, NULL)) AS managed_outpatient,
+      MAX(IF(o.concept_id = ', c_managed_as, ' AND o.value_coded = ', a_inpatient,  ', _utf8mb4 0xE2889A, NULL)) AS managed_inpatient,
+      MAX(IF(o.concept_id = ', c_managed_as, ' AND o.value_coded = ', a_referred,   ', _utf8mb4 0xE2889A, NULL)) AS referred,
+      MAX(IF(o.concept_id = ', c_managed_as, ' AND o.value_coded = ', a_counselled, ', _utf8mb4 0xE2889A, NULL)) AS counseled,
+      MAX(IF(o.concept_id = ', c_expressed, ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS expressed_desire,
+      MAX(IF(o.concept_id = ', c_fp_acceptance, ' AND o.value_coded = ', a_new,    ', _utf8mb4 0xE2889A, NULL)) AS new_acceptor,
+      MAX(IF(o.concept_id = ', c_fp_acceptance, ' AND o.value_coded = ', a_repeat, ', _utf8mb4 0xE2889A, NULL)) AS repeat_acceptor,
+      GROUP_CONCAT(DISTINCT IF(o.concept_id IN (', c_fp_method, ', ', c_pac_method, '), cn.name, NULL) SEPARATOR '', '') AS contraceptive_method,
+      MAX(IF(o.concept_id = ', c_hiv_accepted, ' AND o.value_coded IN (', a_yes, ', ', a_retest, '), _utf8mb4 0xE2889A, NULL)) AS hiv_test_accepted,
+      GROUP_CONCAT(DISTINCT IF(o.concept_id = ', c_target_pop, ', cn.name, NULL) SEPARATOR '', '') AS target_population,
+      MAX(IF(o.concept_id = ', c_hiv_result, ' AND o.value_coded = ', a_positive, ', ''P'',
+          IF(o.concept_id = ', c_hiv_result, ' AND o.value_coded = ', a_negative, ', ''N'', NULL))) AS hiv_test_result,
+      MAX(IF(o.concept_id = ', c_hiv_counsel, ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS hiv_posttest_counsel,
+      MAX(IF(o.concept_id = ', c_hiv_linked,  ' AND o.value_coded = ', a_yes, ', _utf8mb4 0xE2889A, NULL)) AS hiv_linked_art,
+      GROUP_CONCAT(DISTINCT IF(o.concept_id = ', c_ma_complication, ', cn.name, NULL) SEPARATOR '', '') AS ma_complications,
+      MAX(o.concept_id = ', c_complication, ' AND o.value_coded = ', a_death, ') AS complication_death,
+      MAX(o.concept_id = ', c_complication, ' AND o.value_coded = ', a_none,  ') AS complication_none,
+      MAX(o.concept_id = ', c_outcome,      ' AND o.value_coded = ', a_death, ') AS outcome_death,
+      MAX(IF(o.concept_id = ', c_other_tx, ' AND o.value_coded <> ', a_none, ', _utf8mb4 0xE2889A, NULL)) AS other_treatment,
+      MAX(IF(o.concept_id = ', c_other_tx, ' AND o.value_coded <> ', a_none, ', cn.name, NULL)) AS other_service_code,
+      MAX(IF(o.concept_id = ', c_remark, ', o.value_text, NULL)) AS remark
+    FROM encounter e
+    INNER JOIN _cac_affected_enc a ON a.encounter_id = e.encounter_id
+    INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
+    LEFT JOIN concept_name cn ON cn.concept_id = o.value_coded AND cn.voided = 0 AND cn.locale = ''en'' AND cn.concept_name_type = ''FULLY_SPECIFIED''
+    WHERE e.voided = 0
+      AND e.form_id = ', c_form, '
+    GROUP BY e.encounter_id, e.patient_id
+  ) c
+  INNER JOIN encounter e  ON e.encounter_id = c.encounter_id
+  INNER JOIN patient pt   ON pt.patient_id = c.patient_id AND pt.voided = 0
+  INNER JOIN person p     ON p.person_id = c.patient_id AND p.voided = 0');
   PREPARE st FROM @s; EXECUTE st;
   SET rows_affected = ROW_COUNT();
   DEALLOCATE PREPARE st;

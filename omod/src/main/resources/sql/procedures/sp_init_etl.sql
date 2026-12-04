@@ -178,13 +178,10 @@ BEGIN
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   -- 5. etl_abortion_care_register (full current shape) -----------------
-  --    Row-per-CAC-encounter (one Comprehensive Abortion Care visit = one
-  --    row). Source form: "Comprehensive Abortion Care" (uuid
-  --    68bd7f46-177c-44b3-a6fa-0ef05b32d89b).
-  --    Paper-register columns 8 (No. of previous abortions) and 29 (HIV
-  --    test received with post test counseling) have no clean source field
-  --    on the current form and are intentionally always NULL (declared so
-  --    the report SQL can reference them): prev_abortions, hiv_posttest_counsel.
+  --    One row per "Safe Abortion" form encounter (uuid
+  --    1e55759a-04ca-4c6f-9d26-d7fbf1497e34); see
+  --    sp_populate_etl_abortion_care_register for the field of each column.
+  --    evac_ec (E&C) has no field on the form and is always NULL.
   SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_abortion_care_register (',
     'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
     'patient_id            INT(11)      NOT NULL,',
@@ -197,14 +194,14 @@ BEGIN
     'gestational_age       INT(11)      DEFAULT NULL,',
     'gravida               INT(11)      DEFAULT NULL,',
     'para                  INT(11)      DEFAULT NULL,',
-    'prev_abortions        INT(11)      DEFAULT NULL,',   -- col 8: always NULL (no source)
+    'prev_abortions        INT(11)      DEFAULT NULL,',
     -- service given
     'safe_abortion_care    VARCHAR(10)  DEFAULT NULL,',
     'post_abortion_care    VARCHAR(10)  DEFAULT NULL,',
     'diagnosis_reason      VARCHAR(255) DEFAULT NULL,',
     -- type of uterine evacuation (single coded obs; one tick column each)
     'evac_mva              VARCHAR(10)  DEFAULT NULL,',
-    'evac_ec               VARCHAR(10)  DEFAULT NULL,',
+    'evac_ec               VARCHAR(10)  DEFAULT NULL,',   -- always NULL (no source)
     'evac_ma               VARCHAR(10)  DEFAULT NULL,',
     'evac_de               VARCHAR(10)  DEFAULT NULL,',
     'evac_other            VARCHAR(255) DEFAULT NULL,',
@@ -223,7 +220,7 @@ BEGIN
     'hiv_test_accepted     VARCHAR(10)  DEFAULT NULL,',
     'target_population     VARCHAR(255) DEFAULT NULL,',
     'hiv_test_result       VARCHAR(20)  DEFAULT NULL,',
-    'hiv_posttest_counsel  VARCHAR(10)  DEFAULT NULL,', -- col 29: always NULL (no source)
+    'hiv_posttest_counsel  VARCHAR(10)  DEFAULT NULL,',
     'hiv_linked_art        VARCHAR(10)  DEFAULT NULL,',
     -- outcome
     'complications         VARCHAR(255) DEFAULT NULL,',
