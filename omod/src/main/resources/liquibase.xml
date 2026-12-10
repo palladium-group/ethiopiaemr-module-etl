@@ -299,4 +299,28 @@
         </sql>
     </changeSet>
 
+    <!-- ================================================================
+         8. Rebuild etl_delivery_register once so existing deliveries get
+            live_birth_count and still_birth_count. Removing its sync-log
+            row makes the next sync a full load. Runs once; a fresh install
+            has no ETL schema: MARK_RAN.
+         ================================================================ -->
+    <changeSet id="ethiopiaemretl-20261210-0023-reload-delivery-birth-counts" author="palladium">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT COUNT(*) FROM information_schema.tables
+                WHERE table_schema = CONCAT(DATABASE(), '_etl')
+                  AND table_name = 'etl_sync_log'
+            </sqlCheck>
+        </preConditions>
+        <comment>Clear the etl_delivery_register sync-log row so the next sync fully rebuilds it with the birth counts</comment>
+        <sql>
+            SET @etl_birth_counts = CONCAT('DELETE FROM `', DATABASE(), '_etl`.etl_sync_log ',
+                                           'WHERE table_name = ''etl_delivery_register''');
+            PREPARE etl_birth_counts FROM @etl_birth_counts;
+            EXECUTE etl_birth_counts;
+            DEALLOCATE PREPARE etl_birth_counts;
+        </sql>
+    </changeSet>
+
 </databaseChangeLog>
