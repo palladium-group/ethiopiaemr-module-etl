@@ -310,6 +310,8 @@ BEGIN
     'sex                   VARCHAR(10)  DEFAULT NULL,',          -- (27)
     'weight_grams          INT(11)      DEFAULT NULL,',          -- (28)
     'still_birth           VARCHAR(20)  DEFAULT NULL,',          -- (29)
+    'live_birth_count      INT(11)      DEFAULT NULL,',          -- babies born alive; NULL when no outcome recorded
+    'still_birth_count     INT(11)      DEFAULT NULL,',          -- babies still born, fresh or macerated; NULL when no outcome recorded
     'live_birth_died       VARCHAR(10)  DEFAULT NULL,',          -- (30) always NULL
     -- preventive: newborn
     'newborn_mrn           VARCHAR(50)  DEFAULT NULL,',          -- (31) always NULL
@@ -367,6 +369,19 @@ BEGIN
                    AND column_name = 'uterotonic_other') THEN
     SET @s = CONCAT('ALTER TABLE `', etl_db, '`.etl_delivery_register ',
                     'ADD COLUMN uterotonic_other VARCHAR(10) DEFAULT NULL AFTER uterotonic_code');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+  END IF;
+
+  -- Adds the birth counts to a delivery register created before they existed,
+  -- and clears its sync-log row so the next sync rebuilds every row with them.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = etl_db AND table_name = 'etl_delivery_register'
+                   AND column_name = 'live_birth_count') THEN
+    SET @s = CONCAT('ALTER TABLE `', etl_db, '`.etl_delivery_register ',
+                    'ADD COLUMN live_birth_count INT(11) DEFAULT NULL AFTER still_birth, ',
+                    'ADD COLUMN still_birth_count INT(11) DEFAULT NULL AFTER live_birth_count');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+    SET @s = CONCAT('DELETE FROM `', etl_db, '`.etl_sync_log WHERE table_name = ''etl_delivery_register''');
     PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
   END IF;
 

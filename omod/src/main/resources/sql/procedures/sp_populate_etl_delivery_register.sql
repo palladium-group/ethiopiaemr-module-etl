@@ -13,9 +13,12 @@ proc: BEGIN
   -- Concepts are resolved from uuid -> concept_id at runtime to avoid hardcoding
   -- numeric ids that may differ per tenant dictionary.
   --
-  -- Affected-encounter detection is scoped to encounter.form_id of the Delivery
-  -- Summary form so a shared concept reused on another form cannot leak
-  -- non-delivery encounters into the register. mrn and managed_by are pulled via
+  -- Rebuilds the Delivery Summary encounters sp_etl_find_changed_encounters
+  -- returns for last_sync (any change to the encounter, its obs, or the
+  -- patient), so a shared concept reused on another form cannot leak
+  -- non-delivery encounters into the register. Each is deleted, then
+  -- re-inserted when it has a Date and Time of Birth obs and is not voided.
+  -- mrn and managed_by are pulled via
   -- single-row correlated subqueries (ORDER BY ... LIMIT 1) so multiple
   -- identifiers or encounter providers cannot multiply the row.
   --
@@ -27,6 +30,10 @@ proc: BEGIN
   --                           2=Misoprostol,3=Ergometrine); Other -> uterotonic_other
   --   * Placenta Delivered -> CCT tick
   --   * Outcome            -> Alive tick / Still-birth (Fresh/Macerated)
+  --   * live_birth_count / still_birth_count -> number of babies (Baby A, B
+  --                           and C obs groups) with outcome Alive / a fresh
+  --                           or macerated still birth; both NULL when no
+  --                           outcome is recorded
   --   * each complication  -> present tick; "Referred" if its answer = Referred
   --   * Sex                -> M / F
   --   * Essential NB Care  -> Vit K / TTC ticks, HBV contributes to vaccinated code
@@ -218,31 +225,20 @@ proc: BEGIN
   SET a_neg           = IFNULL(a_neg, -1);
   SET a_yes           = IFNULL(a_yes, -1);
 
-  -- Affected encounters: any Delivery Summary encounter whose obs (anchored on
-  -- the delivery-datetime concept) changed since last_sync. We delete + rebuild
-  -- per affected ENCOUNTER, so editing an obs recomputes the whole row.
-  DROP TEMPORARY TABLE IF EXISTS _del_affected_enc;
-  CREATE TEMPORARY TABLE _del_affected_enc (encounter_id INT(11) PRIMARY KEY);
-
-  INSERT INTO _del_affected_enc (encounter_id)
-  SELECT DISTINCT e.encounter_id
-  FROM encounter e
-  INNER JOIN obs o ON o.encounter_id = e.encounter_id
-  WHERE e.form_id = c_form
-    AND o.concept_id = c_delivery_dt
-    AND (last_sync IS NULL
-         OR e.date_created  >= last_sync
-         OR e.date_changed  >= last_sync
-         OR e.date_voided   >= last_sync
-         OR o.date_created  >= last_sync
-         OR o.date_voided   >= last_sync);
+  -- Delivery Summary encounters to rebuild.
+  DROP TEMPORARY TABLE IF EXISTS _etl_forms;
+  CREATE TEMPORARY TABLE _etl_forms (form_id INT(11) PRIMARY KEY);
+  INSERT INTO _etl_forms (form_id) VALUES (c_form);
+  DROP TEMPORARY TABLE IF EXISTS _etl_changed_enc;
+  CREATE TEMPORARY TABLE _etl_changed_enc (encounter_id INT(11) PRIMARY KEY);
+  CALL sp_etl_find_changed_encounters(last_sync);
 
   -- A full load (last_sync NULL) starts from an empty table.
   IF last_sync IS NULL THEN
     SET @s = CONCAT('DELETE FROM `', etl_db, '`.etl_delivery_register');
   ELSE
     SET @s = CONCAT('DELETE r FROM `', etl_db, '`.etl_delivery_register r ',
-                    'INNER JOIN _del_affected_enc a ON a.encounter_id = r.encounter_id');
+                    'INNER JOIN _etl_changed_enc a ON a.encounter_id = r.encounter_id');
   END IF;
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
@@ -262,6 +258,7 @@ proc: BEGIN
     uterotonic_code, uterotonic_other, cct,
     eclampsia, aph, pph, other_obstetric, referred,
     alive, apgar_1_5, sex, weight_grams, still_birth,
+    live_birth_count, still_birth_count,
     vitamin_k, ttc_eye, vaccinated_at_birth,
     hiv_accepted, hiv_result, feeding_counseled, mother_art_regimen, newborn_arv,
     managed_by, remark,
@@ -285,6 +282,7 @@ proc: BEGIN
       c.uterotonic_code, c.uterotonic_other, c.cct,
       c.eclampsia, c.aph, c.pph, c.other_obstetric, c.referred,
       c.alive, c.apgar_1_5, c.sex, c.weight_grams, c.still_birth,
+      c.live_birth_count, c.still_birth_count,
       c.vitamin_k, c.ttc_eye, c.vaccinated_at_birth,
       c.hiv_accepted, c.hiv_result, c.feeding_counseled, c.mother_art_regimen, c.newborn_arv,
       COALESCE(c.delivered_by,
@@ -330,6 +328,12 @@ proc: BEGIN
         MAX(IF(o.concept_id = ', c_weight, ', FLOOR(o.value_numeric), NULL)) AS weight_grams,
         MAX(IF(o.concept_id = ', c_outcome, ' AND o.value_coded = ', a_fresh_still, ', ''1'',
             IF(o.concept_id = ', c_outcome, ' AND o.value_coded = ', a_macer_still, ', ''2'', NULL))) AS still_birth,
+        IF(COUNT(IF(o.concept_id = ', c_outcome, ', 1, NULL)) = 0, NULL,
+           COUNT(DISTINCT IF(o.concept_id = ', c_outcome, ' AND o.value_coded = ', a_alive, ',
+                             COALESCE(o.obs_group_id, -o.obs_id), NULL))) AS live_birth_count,
+        IF(COUNT(IF(o.concept_id = ', c_outcome, ', 1, NULL)) = 0, NULL,
+           COUNT(DISTINCT IF(o.concept_id = ', c_outcome, ' AND o.value_coded IN (', a_fresh_still, ', ', a_macer_still, '),
+                             COALESCE(o.obs_group_id, -o.obs_id), NULL))) AS still_birth_count,
         MAX(IF(o.concept_id = ', c_enc, ' AND o.value_coded = ', a_vitk, ', _utf8mb4 0xE2889A, NULL)) AS vitamin_k,
         MAX(IF(o.concept_id = ', c_enc, ' AND o.value_coded = ', a_ttc,  ', _utf8mb4 0xE2889A, NULL)) AS ttc_eye,
         NULLIF(TRIM(BOTH '','' FROM CONCAT_WS('','',
@@ -349,7 +353,9 @@ proc: BEGIN
       INNER JOIN obs o ON o.encounter_id = e.encounter_id AND o.voided = 0
       LEFT JOIN concept_name cn ON cn.concept_id = o.value_coded AND cn.voided = 0 AND cn.locale = ''en'' AND cn.concept_name_type = ''FULLY_SPECIFIED''
       WHERE e.voided = 0
-        AND e.encounter_id IN (SELECT encounter_id FROM _del_affected_enc)
+        AND e.form_id = ', c_form, '
+        AND e.encounter_id IN (SELECT encounter_id FROM _etl_changed_enc)
+        AND EXISTS (SELECT 1 FROM obs dt WHERE dt.encounter_id = e.encounter_id AND dt.concept_id = ', c_delivery_dt, ')
       GROUP BY e.encounter_id, e.patient_id
     ) c
     INNER JOIN encounter e   ON e.encounter_id = c.encounter_id
@@ -382,6 +388,8 @@ proc: BEGIN
     sex                 = new_row.sex,
     weight_grams        = new_row.weight_grams,
     still_birth         = new_row.still_birth,
+    live_birth_count    = new_row.live_birth_count,
+    still_birth_count   = new_row.still_birth_count,
     vitamin_k           = new_row.vitamin_k,
     ttc_eye             = new_row.ttc_eye,
     vaccinated_at_birth = new_row.vaccinated_at_birth,
@@ -399,7 +407,8 @@ proc: BEGIN
   SET rows_affected = ROW_COUNT();
   DEALLOCATE PREPARE st;
 
-  DROP TEMPORARY TABLE IF EXISTS _del_affected_enc;
+  DROP TEMPORARY TABLE IF EXISTS _etl_changed_enc;
+  DROP TEMPORARY TABLE IF EXISTS _etl_forms;
 
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_sync_log ',
     '(table_name, sync_status, last_sync, duration_ms, records_processed) ',
