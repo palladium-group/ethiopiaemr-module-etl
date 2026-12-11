@@ -6,7 +6,7 @@
 
     <groupId>org.openmrs.module</groupId>
     <artifactId>ethiopiaemretl</artifactId>
-    <version>1.10.0-SNAPSHOT</version>
+    <version>1.10.1-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>EthiopiaEMR ETL Module</name>
     <description>Installs the ETL stored procedures and a per-tenant ETL schema (&lt;db&gt;_etl), and schedules periodic ETL refresh.</description>
@@ -96,13 +96,15 @@
     </build>
 
     <distributionManagement>
-        <!-- Only the snapshot repo is wired up: the project is a -SNAPSHOT and
-             no release has been cut yet. Add a <repository> entry here (and the
-             matching server in the GitHub Actions workflow) when cutting a release. -->
+        <repository>
+            <id>moh-repo</id>
+            <name>MOH Nexus Releases</name>
+            <url>https://maven-repo.dh.moh.gov.et/repository/maven-releases</url>
+        </repository>
         <snapshotRepository>
-            <id>mks-repo-snapshots</id>
-            <name>Mekom Solutions Nexus Snapshots</name>
-            <url>https://nexus.mekomsolutions.net/repository/maven-snapshots</url>
+            <id>moh-repo-snapshots</id>
+            <name>MOH Nexus Snapshots</name>
+            <url>https://maven-repo.dh.moh.gov.et/repository/maven-snapshots</url>
         </snapshotRepository>
     </distributionManagement>
 
