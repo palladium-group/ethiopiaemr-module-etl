@@ -74,6 +74,10 @@ BEGIN
   CALL sp_populate_etl_central_triage(@w);
   SET @t = 'etl_post_abortion_fp';              SET @w = NULL; EXECUTE lk USING @t;
   CALL sp_populate_etl_post_abortion_fp(@w);
+  SET @t = 'etl_pnc_followup';                  SET @w = NULL; EXECUTE lk USING @t;
+  CALL sp_populate_etl_pnc_followup(@w);
+  SET @t = 'etl_death_note';                    SET @w = NULL; EXECUTE lk USING @t;
+  CALL sp_populate_etl_death_note(@w);
 
   DEALLOCATE PREPARE lk;
 

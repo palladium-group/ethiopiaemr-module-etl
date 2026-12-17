@@ -827,5 +827,49 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 16. etl_pnc_followup (full current shape) ----------------------------
+  --    One row per "Post Natal Follow Up Sheet" encounter. visit_period is
+  --    0-24H, 24H, 25-48H, 49-72H, 73H-7D or 8-42D; place_of_delivery is SF,
+  --    OF or HOME; pph is 1 when the maternal complications include PPH.
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_pnc_followup (',
+    'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'uuid                  CHAR(38),',
+    'visit_date            DATE,',
+    'visit_period          VARCHAR(10)  DEFAULT NULL,',
+    'place_of_delivery     VARCHAR(10)  DEFAULT NULL,',
+    'pph                   TINYINT(1)   NOT NULL DEFAULT 0,',
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(visit_date),',
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+  -- 17. etl_death_note (full current shape) ------------------------------
+  --    One row per "Death Note" encounter, so a patient with more than one
+  --    note has more than one row. death_date_source is DEATH, PRONOUNCED or
+  --    ENCOUNTER; place_of_death is ED, ICU, WARD, OR, HOME, ARRIVAL or
+  --    OTHER; pregnancy_related is YES or NO; pregnancy_timing is PREGNANT,
+  --    42D or 1Y.
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_death_note (',
+    'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'uuid                  CHAR(38),',
+    'visit_date            DATE,',
+    'death_date            DATE,',
+    'death_date_source     VARCHAR(10)  DEFAULT NULL,',
+    'place_of_death       VARCHAR(10)  DEFAULT NULL,',
+    'pregnancy_related     VARCHAR(10)  DEFAULT NULL,',
+    'pregnancy_timing      VARCHAR(10)  DEFAULT NULL,',
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(death_date),',
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
