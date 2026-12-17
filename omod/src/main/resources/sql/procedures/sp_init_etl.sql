@@ -871,5 +871,24 @@ BEGIN
     ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+  -- 18. etl_post_delivery_fp (full current shape) ------------------------
+  --    One row per "Post Delivery Family Planning Checklist" encounter. age
+  --    is the age in years on the visit date; method_code is the method the
+  --    patient went home with: OC, INJ, IMP, IUCD, TL, CON or NONE.
+  SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_post_delivery_fp (',
+    'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
+    'patient_id            INT(11)      NOT NULL,',
+    'uuid                  CHAR(38),',
+    'visit_date            DATE,',
+    'age                   INT(11)      DEFAULT NULL,',
+    'method_code           VARCHAR(10)  DEFAULT NULL,',
+    'date_created          DATETIME     NOT NULL,',
+    'date_last_modified    DATETIME,',
+    'voided                INT(11),',
+    'INDEX(visit_date),',
+    'INDEX(patient_id))',
+    ' DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+  PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
   SET FOREIGN_KEY_CHECKS = 1;
 END
