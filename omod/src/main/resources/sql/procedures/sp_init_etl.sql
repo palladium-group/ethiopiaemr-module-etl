@@ -848,16 +848,19 @@ BEGIN
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   -- 17. etl_death_note (full current shape) ------------------------------
-  --    One row per "Death Note" encounter. place_of_death is ED, ICU, WARD,
-  --    OR, HOME, ARRIVAL or OTHER; pregnancy_related is Yes / No;
-  --    pregnancy_timing is PREGNANT, 42D or 1Y.
+  --    One row per "Death Note" encounter, so a patient with more than one
+  --    note has more than one row. death_date_source is DEATH, PRONOUNCED or
+  --    ENCOUNTER; place_of_death is ED, ICU, WARD, OR, HOME, ARRIVAL or
+  --    OTHER; pregnancy_related is YES or NO; pregnancy_timing is PREGNANT,
+  --    42D or 1Y.
   SET @s = CONCAT('CREATE TABLE IF NOT EXISTS `', etl_db, '`.etl_death_note (',
     'encounter_id          INT(11)      NOT NULL PRIMARY KEY,',
     'patient_id            INT(11)      NOT NULL,',
     'uuid                  CHAR(38),',
     'visit_date            DATE,',
     'death_date            DATE,',
-    'place_of_death        VARCHAR(10)  DEFAULT NULL,',
+    'death_date_source     VARCHAR(10)  DEFAULT NULL,',
+    'place_of_death       VARCHAR(10)  DEFAULT NULL,',
     'pregnancy_related     VARCHAR(10)  DEFAULT NULL,',
     'pregnancy_timing      VARCHAR(10)  DEFAULT NULL,',
     'date_created          DATETIME     NOT NULL,',

@@ -5,16 +5,20 @@ proc: BEGIN
   -- non-voided patient:
   --   * death_date: the local date of Date and Time of Death (293a415b-…),
   --     else of Pronounced Death date and time (d0b1c2d3-…), else the
-  --     encounter date;
+  --     encounter date; death_date_source says which: DEATH, PRONOUNCED or
+  --     ENCOUNTER;
   --   * place_of_death: Place of Death (be5ceb9f-…) as a code: ED (Emergency
   --     Department), ICU, WARD, OR (Operating Room), HOME, ARRIVAL (On
   --     Arrival) or OTHER;
   --   * pregnancy_related: Is this a pregnancy-related death (a7b9201b-…) as
-  --     the answer name (Yes / No);
+  --     YES or NO;
   --   * pregnancy_timing: Timing of death relative to pregnancy (47999088-…)
   --     as PREGNANT, 42D (within 42 days of termination or delivery) or 1Y
   --     (43 days to 1 year after).
-  -- An answer outside these lists is written as NULL.
+  -- An answer outside these lists is written as NULL. When a question has
+  -- more than one answer, the last one entered (highest obs_id) is used.
+  --
+  -- A patient with more than one Death Note has more than one row.
   --
   -- Rebuilds the encounters sp_etl_find_changed_encounters returns for
   -- last_sync; a full load (last_sync NULL) first empties the table.
@@ -76,6 +80,12 @@ proc: BEGIN
     SELECT '36afa955-dc48-4862-954c-39fb6d5515d2', '42D' UNION ALL
     SELECT 'f9162585-85ef-4668-ab6e-cf9e2cac8f49', '1Y'
   ) m ON m.uuid = concept.uuid;
+  INSERT IGNORE INTO _death_code
+  SELECT c_preg, concept_id, m.code FROM concept
+  INNER JOIN (
+    SELECT '1065AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' AS uuid, 'YES' AS code UNION ALL
+    SELECT '1066AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'NO'
+  ) m ON m.uuid = concept.uuid;
 
   DROP TEMPORARY TABLE IF EXISTS _etl_forms;
   CREATE TEMPORARY TABLE _etl_forms (form_id INT(11) PRIMARY KEY);
@@ -93,19 +103,25 @@ proc: BEGIN
   PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
   SET @s = CONCAT('INSERT INTO `', etl_db, '`.etl_death_note (
-    encounter_id, patient_id, uuid, visit_date, death_date, place_of_death,
-    pregnancy_related, pregnancy_timing, date_created, date_last_modified, voided
+    encounter_id, patient_id, uuid, visit_date, death_date, death_date_source,
+    place_of_death, pregnancy_related, pregnancy_timing, date_created, date_last_modified, voided
   )
-  SELECT e.encounter_id, e.patient_id, e.uuid, fn_local_date(e.encounter_datetime),
-         COALESCE(fn_local_date(MAX(IF(o.concept_id = ', c_death_dt, ', o.value_datetime, NULL))),
-                  fn_local_date(MAX(IF(o.concept_id = ', c_pronounced, ', o.value_datetime, NULL))),
-                  fn_local_date(e.encounter_datetime)),
-         MAX(IF(o.concept_id = ', c_place, ', k.code, NULL)),
-         MAX(IF(o.concept_id = ', c_preg, ', cn.name, NULL)),
-         MAX(IF(o.concept_id = ', c_timing, ', k.code, NULL)),
+  SELECT x.encounter_id, x.patient_id, x.uuid, x.visit_date,
+         COALESCE(fn_local_date(x.death_dt), fn_local_date(x.pronounced_dt), x.visit_date),
+         CASE WHEN x.death_dt IS NOT NULL THEN ''DEATH''
+              WHEN x.pronounced_dt IS NOT NULL THEN ''PRONOUNCED''
+              ELSE ''ENCOUNTER'' END,
+         x.place_of_death, x.pregnancy_related, x.pregnancy_timing,
+         x.date_created, x.date_last_modified, 0
+  FROM (
+  SELECT e.encounter_id, e.patient_id, e.uuid, fn_local_date(e.encounter_datetime) AS visit_date,
+         CAST(SUBSTRING_INDEX(GROUP_CONCAT(IF(o.concept_id = ', c_death_dt, ', o.value_datetime, NULL) ORDER BY o.obs_id), '','', -1) AS DATETIME) AS death_dt,
+         CAST(SUBSTRING_INDEX(GROUP_CONCAT(IF(o.concept_id = ', c_pronounced, ', o.value_datetime, NULL) ORDER BY o.obs_id), '','', -1) AS DATETIME) AS pronounced_dt,
+         SUBSTRING_INDEX(GROUP_CONCAT(IF(o.concept_id = ', c_place, ', k.code, NULL) ORDER BY o.obs_id), '','', -1) AS place_of_death,
+         SUBSTRING_INDEX(GROUP_CONCAT(IF(o.concept_id = ', c_preg, ', k.code, NULL) ORDER BY o.obs_id), '','', -1) AS pregnancy_related,
+         SUBSTRING_INDEX(GROUP_CONCAT(IF(o.concept_id = ', c_timing, ', k.code, NULL) ORDER BY o.obs_id), '','', -1) AS pregnancy_timing,
          e.date_created,
-         IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed),
-         0
+         IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed) AS date_last_modified
   FROM _etl_changed_enc a
   INNER JOIN encounter e ON e.encounter_id = a.encounter_id AND e.voided = 0 AND e.form_id = ', f_death, '
   INNER JOIN patient pt  ON pt.patient_id = e.patient_id AND pt.voided = 0
@@ -113,9 +129,7 @@ proc: BEGIN
   LEFT JOIN obs o        ON o.encounter_id = e.encounter_id AND o.voided = 0
                         AND o.concept_id IN (', c_death_dt, ', ', c_pronounced, ', ', c_place, ', ', c_preg, ', ', c_timing, ')
   LEFT JOIN _death_code k ON k.question_id = o.concept_id AND k.answer_id = o.value_coded
-  LEFT JOIN concept_name cn ON cn.concept_id = o.value_coded AND cn.locale = ''en''
-                           AND cn.locale_preferred = 1 AND cn.voided = 0
-  GROUP BY e.encounter_id');
+  GROUP BY e.encounter_id) x');
   PREPARE st FROM @s; EXECUTE st;
   SET rows_affected = ROW_COUNT();
   DEALLOCATE PREPARE st;

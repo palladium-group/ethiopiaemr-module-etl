@@ -14,7 +14,8 @@ proc: BEGIN
   --     facility), OF (other facility) or HOME;
   --   * pph: 1 when Maternal complication (b8d2d2e4-…) has Postpartum
   --     hemorrhage (PPH), else 0.
-  -- An answer outside these lists is written as NULL.
+  -- An answer outside these lists is written as NULL. When a question has
+  -- more than one answer, the last one entered (highest obs_id) is used.
   --
   -- Rebuilds the encounters sp_etl_find_changed_encounters returns for
   -- last_sync; a full load (last_sync NULL) first empties the table.
@@ -93,8 +94,8 @@ proc: BEGIN
     date_created, date_last_modified, voided
   )
   SELECT e.encounter_id, e.patient_id, e.uuid, fn_local_date(e.encounter_datetime),
-         MAX(IF(o.concept_id = ', c_period, ', k.code, NULL)),
-         MAX(IF(o.concept_id = ', c_place, ', k.code, NULL)),
+         SUBSTRING_INDEX(GROUP_CONCAT(IF(o.concept_id = ', c_period, ', k.code, NULL) ORDER BY o.obs_id), '','', -1),
+         SUBSTRING_INDEX(GROUP_CONCAT(IF(o.concept_id = ', c_place, ', k.code, NULL) ORDER BY o.obs_id), '','', -1),
          IF(MAX(o.concept_id = ', c_complic, ' AND o.value_coded = ', a_pph, ') = 1, 1, 0),
          e.date_created,
          IF(e.date_changed IS NULL OR e.date_changed = ''0000-00-00 00:00:00'' OR e.date_changed = e.date_created, NULL, e.date_changed),
