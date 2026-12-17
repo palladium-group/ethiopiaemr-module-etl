@@ -159,6 +159,22 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20261217-0024-pnc-followup" author="palladium" runOnChange="true">
+        <comment>Install sp_populate_etl_pnc_followup (incremental, row-per-encounter Post Natal Follow Up Sheet visit period, place of delivery and PPH)</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_pnc_followup</sql>
+        <sqlFile path="sql/procedures/sp_populate_etl_pnc_followup.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
+    <changeSet id="ethiopiaemretl-20261217-0025-death-note" author="palladium" runOnChange="true">
+        <comment>Install sp_populate_etl_death_note (incremental, row-per-encounter Death Note date, place and pregnancy relation of the death)</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_death_note</sql>
+        <sqlFile path="sql/procedures/sp_populate_etl_death_note.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250522-0002-all-etl" author="palladium" runOnChange="true">
         <comment>Install sp_populate_all_etl master procedure (reads last_sync from log)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_all_etl</sql>
