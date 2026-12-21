@@ -175,6 +175,14 @@
                  stripComments="false" />
     </changeSet>
 
+    <changeSet id="ethiopiaemretl-20261217-0026-post-delivery-fp" author="palladium" runOnChange="true">
+        <comment>Install sp_populate_etl_post_delivery_fp (incremental, row-per-encounter Post Delivery Family Planning Checklist age and method the patient went home with)</comment>
+        <sql>DROP PROCEDURE IF EXISTS sp_populate_etl_post_delivery_fp</sql>
+        <sqlFile path="sql/procedures/sp_populate_etl_post_delivery_fp.sql"
+                 splitStatements="false"
+                 stripComments="false" />
+    </changeSet>
+
     <changeSet id="ethiopiaemretl-20250522-0002-all-etl" author="palladium" runOnChange="true">
         <comment>Install sp_populate_all_etl master procedure (reads last_sync from log)</comment>
         <sql>DROP PROCEDURE IF EXISTS sp_populate_all_etl</sql>

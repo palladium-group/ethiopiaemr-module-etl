@@ -78,6 +78,8 @@ BEGIN
   CALL sp_populate_etl_pnc_followup(@w);
   SET @t = 'etl_death_note';                    SET @w = NULL; EXECUTE lk USING @t;
   CALL sp_populate_etl_death_note(@w);
+  SET @t = 'etl_post_delivery_fp';              SET @w = NULL; EXECUTE lk USING @t;
+  CALL sp_populate_etl_post_delivery_fp(@w);
 
   DEALLOCATE PREPARE lk;
 
